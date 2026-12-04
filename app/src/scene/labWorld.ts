@@ -59,6 +59,8 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
   private glbLoadToken = 0;
   private onGlbLoadingChange?: (loading: boolean) => void;
   private wetColorScratch = new THREE.Color('#23302f');
+  private chopPulse = 0;
+  private liveBlendOverride: number | null = null;
 
   constructor(host: HTMLElement, onGlbLoadingChange?: (loading: boolean) => void) {
     super(host);
@@ -66,6 +68,14 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
     this.fruitGroup = new THREE.Group();
     this.fruitGroup.name = 'atlas-glb-fruits';
     this.scene.add(this.fruitGroup);
+  }
+
+  triggerChopPulse(): void {
+    this.chopPulse = 1;
+  }
+
+  setLiveBlendProgress(progress: number | null): void {
+    this.liveBlendOverride = progress;
   }
 
   setSimulation(sim: SimulationResult, shareUrl: string): void {
@@ -214,7 +224,7 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
     if (!this.sim) return out;
 
     const sim = this.sim;
-    const blendProgress = phase(t, 20.8, 24.0);
+    const blendProgress = this.liveBlendOverride !== null ? this.liveBlendOverride : phase(t, 20.8, 24.0);
     const smoothness = (sim.config.blend - 20) / 80; // 0 = chunky, 1 = frothy
 
     out = out.map((c, idx) => {
@@ -294,10 +304,11 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
       const homeZ = (child.userData.homeZ as number) || 0;
       const scale = Math.max(0.001, homeScale * (1 - shrink));
       const bob = Math.sin(idle * 1.4 + idx * 1.8) * 0.025 * (1 - shrink);
+      const squash = this.chopPulse > 0.01 ? 1 - this.chopPulse * 0.16 : 1;
       const spreadX = this.fruitGroup.children.length > 1 ? Math.sign(homeX || (idx % 2 ? 1 : -1)) * 0.35 * split : 0;
 
-      child.position.set(homeX + spreadX, 0.05 + bob, homeZ);
-      child.scale.setScalar(scale);
+      child.position.set(homeX + spreadX, 0.05 + bob + this.chopPulse * 0.12, homeZ);
+      child.scale.set(scale * (2 - squash), scale * squash, scale * (2 - squash));
 
       // Subtle wet darkening while the water pitcher rinses the fruit skin
       child.traverse((obj) => {
@@ -319,6 +330,8 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
   }
 
   override render(t: number, idle: number, orbit = 0): void {
+    if (this.chopPulse > 0.005) this.chopPulse *= 0.84;
+    else this.chopPulse = 0;
     this.updateGlbFruits(t, idle);
     super.render(t, idle, orbit);
   }
