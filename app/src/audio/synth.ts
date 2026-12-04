@@ -1,0 +1,191 @@
+/**
+ * Procedural Web Audio foley synthesizer for the cold-drink workbench.
+ * Generates water rinse, knife chop, blender motor + vortex, liquid pour, and serving chime
+ * with zero external audio files.
+ */
+export class WorkbenchSynth {
+  private ctx: AudioContext | null = null;
+  private enabled = false;
+
+  private noiseBuffer: AudioBuffer | null = null;
+  private motorOsc: OscillatorNode | null = null;
+  private motorSub: OscillatorNode | null = null;
+  private motorGain: GainNode | null = null;
+
+  private waterFilter: BiquadFilterNode | null = null;
+  private waterGain: GainNode | null = null;
+  private waterSource: AudioBufferSourceNode | null = null;
+
+  private lastChopAt = -1;
+  private lastServedAt = -1;
+
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (on) {
+      this.ensureContext();
+      this.ctx?.resume().catch(() => {});
+    } else {
+      this.silence();
+    }
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  private ensureContext(): void {
+    if (this.ctx) return;
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new Ctx();
+      this.ctx = ctx;
+
+      // White noise buffer (2 seconds looping)
+      const len = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
+
+      // Blender motor: fundamental + warm sub harmonic through low-pass
+      const motorLP = ctx.createBiquadFilter();
+      motorLP.type = 'lowpass';
+      motorLP.frequency.value = 340;
+      const motorGain = ctx.createGain();
+      motorGain.gain.value = 0;
+      motorLP.connect(motorGain);
+      motorGain.connect(ctx.destination);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 68;
+      osc.connect(motorLP);
+      osc.start();
+
+      const sub = ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.value = 136;
+      sub.connect(motorLP);
+      sub.start();
+
+      this.motorOsc = osc;
+      this.motorSub = sub;
+      this.motorGain = motorGain;
+
+      // Water / pour noise layer
+      const waterSrc = ctx.createBufferSource();
+      waterSrc.buffer = buf;
+      waterSrc.loop = true;
+      const waterFilter = ctx.createBiquadFilter();
+      waterFilter.type = 'bandpass';
+      waterFilter.frequency.value = 1200;
+      waterFilter.Q.value = 1.4;
+      const waterGain = ctx.createGain();
+      waterGain.gain.value = 0;
+
+      waterSrc.connect(waterFilter);
+      waterFilter.connect(waterGain);
+      waterGain.connect(ctx.destination);
+      waterSrc.start();
+
+      this.waterSource = waterSrc;
+      this.waterFilter = waterFilter;
+      this.waterGain = waterGain;
+    } catch {
+      this.enabled = false;
+    }
+  }
+
+  update(t: number, running: boolean, motorLevel: number, blendIntensity: number): void {
+    if (!this.enabled || !this.ctx || !this.motorGain || !this.motorOsc || !this.motorSub || !this.waterGain || !this.waterFilter) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    if (!running) {
+      this.motorGain.gain.setTargetAtTime(0, now, 0.06);
+      this.waterGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+
+    // 1. Motor rumble during blending
+    const speedFactor = 0.85 + (blendIntensity / 100) * 0.45;
+    const mVol = Math.max(0, Math.min(1, motorLevel)) * 0.045;
+    this.motorOsc.frequency.setTargetAtTime((62 + 34 * motorLevel) * speedFactor, now, 0.05);
+    this.motorSub.frequency.setTargetAtTime((124 + 68 * motorLevel) * speedFactor, now, 0.05);
+    this.motorGain.gain.setTargetAtTime(mVol, now, 0.05);
+
+    // 2. Water rinse (1.45..3.95) & Milk/Shake pour (15.5..19.2 and 27.6..29.6)
+    const rinsing = t >= 1.45 && t <= 3.95 ? Math.sin(((t - 1.45) / 2.5) * Math.PI) : 0;
+    const milkPour = t >= 15.6 && t <= 19.0 ? 0.65 : 0;
+    const shakePour = t >= 27.6 && t <= 29.7 ? 0.85 : 0;
+    const fluidVol = Math.max(rinsing * 0.032, milkPour * 0.022, shakePour * 0.028);
+
+    const freq = shakePour > 0 ? 740 : milkPour > 0 ? 960 : 1650;
+    this.waterFilter.frequency.setTargetAtTime(freq, now, 0.08);
+    this.waterGain.gain.setTargetAtTime(fluidVol, now, 0.06);
+
+    // 3. Crisp chop pulse when knife slices down (~6.05s)
+    if (t >= 5.95 && t <= 6.25 && Math.abs(t - this.lastChopAt) > 1.5) {
+      this.lastChopAt = t;
+      this.playChop();
+    }
+
+    // 4. Warm chime when cup finishes (~35.5s)
+    if (t >= 35.4 && t <= 35.85 && Math.abs(t - this.lastServedAt) > 2.0) {
+      this.lastServedAt = t;
+      this.playServeChime();
+    }
+  }
+
+  private playChop(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  playServeChime(): void {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99]; // C5 - E5 - G5 warm triad
+    notes.forEach((hz, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, now + idx * 0.075);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.075);
+      gain.gain.linearRampToValueAtTime(0.045, now + idx * 0.075 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.075 + 0.48);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + idx * 0.075);
+      osc.stop(now + idx * 0.075 + 0.5);
+    });
+  }
+
+  silence(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.motorGain?.gain.setTargetAtTime(0, now, 0.04);
+    this.waterGain?.gain.setTargetAtTime(0, now, 0.04);
+  }
+
+  dispose(): void {
+    this.silence();
+    this.motorOsc?.stop();
+    this.motorSub?.stop();
+    this.waterSource?.stop();
+    this.ctx?.close().catch(() => {});
+    this.ctx = null;
+  }
+}

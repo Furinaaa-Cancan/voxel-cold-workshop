@@ -1,24 +1,27 @@
-# Voxel Cold Workshop · App (冷饮奶昔仿真工作台)
+# Voxel Cold Workshop · Web App (`app/`)
 
-基于 Three.js + TypeScript + Vite 的体素冷饮/水果奶昔制作工作台源码（演进自 `little-cold-lab` v0.14.1）。
+Interactive 3D voxel fruit milkshake simulation lab built with **TypeScript + Vite + Three.js**, powered by the 456 open-source fruit GLB models in [`../fruit-atlas/`](../fruit-atlas).
 
-当前版本包含完整的 8 步水果奶昔制作流水线（原果 → 清洗 → 去蒂/切开 → 整理果肉 → 投料加奶 → 搅打 → 倒杯 → 成品），内置牛油果、草莓、芒果奶昔与香草、巧克力冰淇淋，后续将接入 [`../fruit-atlas/`](../fruit-atlas/) 的 75 类、456 款水果品种模型与目录数据。
-
-## 本地开发与构建
-
-需要 Node.js 22.12 或更新版本：
+## Commands
 
 ```bash
 npm install
-npm run dev           # 启动本地开发服务器
-npm run check         # TypeScript 类型检查
-npm run build         # 构建 Web 生产产物到 dist/（用于 GitHub Pages）
-npm run build:offline # 生成单文件离线 HTML 到 dist-offline/coldlab-offline.html
+npm run dev           # Local Vite dev server (serves ../fruit-atlas/models/*.glb directly)
+npm run check         # TypeScript strict type-check
+npm test              # Unit tests for simulation engine, flavor math & URL codec
+npm run build         # Production build -> dist/
+npm run prepare:atlas # Regenerate public/atlas/catalog-index.json & WebP thumbnails
 ```
 
-## 目录说明
+## Module Map
 
-- `src/`：工作台 3D 场景（`world.ts`）、工位流水线（`workbench.ts`）、配方与步骤（`recipes.ts`）、清洗与动画（`wash.ts`、`motion.ts`）、应用主控（`app.ts`）及收尾变形（`outro.ts`、`qr.ts`）。
-- `template.html` / `index.html`：离线模板与 Vite 开发入口。
-- `scripts/build-offline.mjs`：生成单文件离线 HTML 并同步 `index.html`。
-- `vendor/three.r140.min.js`：离线单文件打包使用的 Three.js r140（MIT 协议，见 [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt)）。
+- `src/catalog/atlas.ts` — 456-fruit search, WebP thumbnail URLs, and cached `GLTFLoader` with automatic bounding-box grounding.
+- `src/simulation/engine.ts` — Pure simulation logic (multi-fruit color blending, 5 liquid bases, ice & blend texture, flavor scores, URL recipe codec) covered by `src/simulation/engine.test.ts`.
+- `src/scene/labWorld.ts` — `MilkshakeLabWorld` extending the instanced voxel workbench to stage live GLB fruit models, multi-fruit chunks, ice cubes, dynamic blender vortexes, custom serving shelf cups, PNG snapshots, and scannable recipe QR PNGs.
+- `src/audio/synth.ts` — Zero-asset Web Audio foley synthesizer (water rinse, knife chop, blender motor, liquid pour, serve chime).
+- `src/i18n/translations.ts` — Bilingual English / Chinese strings (`EN` / `中文`).
+- `src/engine/` — Handcrafted instanced voxel workbench geometry, wash physics, camera choreography, and voxel QR morphing core.
+
+## License
+
+Application source code is licensed under [MIT](LICENSE). See [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) for bundled library notices.

@@ -1,10 +1,11 @@
-name: Deploy Web App to GitHub Pages
+name: Deploy Web App & Models to GitHub Pages
 
 on:
   push:
     branches: ["main"]
     paths:
       - "app/**"
+      - "fruit-atlas/models/**"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -24,11 +25,12 @@ jobs:
       run:
         working-directory: app
     steps:
-      - name: Checkout
+      - name: Checkout app and GLB models
         uses: actions/checkout@v4
         with:
           sparse-checkout: |
             app
+            fruit-atlas/models
             .github/workflows/deploy-pages.yml
           sparse-checkout-cone-mode: true
 
@@ -42,8 +44,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Type check & build
-        run: npm run build
+      - name: Type check, test & build
+        run: |
+          npm run check
+          npm test
+          npm run build
+
+      - name: Bundle 456 GLB fruit models into Pages artifact
+        working-directory: .
+        run: |
+          mkdir -p app/dist/atlas/models
+          cp fruit-atlas/models/*.glb app/dist/atlas/models/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -51,9 +62,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Only uploads app/dist (~<1 MB), keeping the 560 MB fruit-atlas/ out of Pages deploys.
-          # When app/ loads fruit-atlas/models/ dynamically later, selectively copy catalog.json
-          # and needed GLB files into app/dist/fruit-atlas/ here.
+          # Uploads app/dist + WebP thumbs + 456 GLB models (~107 MB total, well under Pages 1 GB limit)
           path: app/dist
 
   deploy:

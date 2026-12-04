@@ -1,42 +1,203 @@
 <!doctype html>
-<html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f1e8"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='12' height='12' fill='%23a9b679'/%3E%3Crect x='17' y='3' width='12' height='12' fill='%23dfbf8e'/%3E%3Crect x='3' y='17' width='12' height='12' fill='%2369885e'/%3E%3Crect x='17' y='17' width='12' height='12' fill='%238bada0'/%3E%3C/svg%3E"><meta name="description" content="一个可以反复制作奶昔和冰淇淋的粗颗粒体素工作台。"><title>Cancan的小小冷饮工坊 · 工作台 v14</title><link rel="stylesheet" href="/src/style.css"></head>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f5f1e8" />
+  <meta name="description" content="Voxel Cold Workshop — Interactive 3D voxel fruit milkshake simulation lab powered by 456 open-source fruit GLB models." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='12' height='12' rx='2' fill='%23a9b679'/%3E%3Crect x='17' y='3' width='12' height='12' rx='2' fill='%23e7b353'/%3E%3Crect x='3' y='17' width='12' height='12' rx='2' fill='%23d97a7e'/%3E%3Crect x='17' y='17' width='12' height='12' rx='2' fill='%235f7d6c'/%3E%3C/svg%3E" />
+  <title>Voxel Cold Workshop · 456-Fruit Milkshake Simulation Lab</title>
+</head>
 <body>
-<header class="header"><a class="brand" id="brand" href="#" aria-label="Cancan的小小冷饮工坊" title="回到开始"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Cancan的小小冷饮工坊<small>CANCAN'S LITTLE COLD LAB</small></span></a><div class="header-right"><span class="edition">WORKBENCH / 014</span><span class="open-status"><i></i> <span id="open-status">随时开工</span></span></div></header>
-<main class="layout">
-<aside class="sidebar"><div class="menu-heading"><span class="eyebrow">THE RECIPE BOOK</span><h2>今天，做点什么？</h2><p>选一份配方，慢慢做。</p></div><div class="filters" role="group" aria-label="配方类别"><button class="filter active" data-filter="all" aria-pressed="true">全部</button><button class="filter" data-filter="shake" aria-pressed="false">奶昔</button><button class="filter" data-filter="ice" aria-pressed="false">冰淇淋</button></div><div id="recipes" class="recipes" aria-label="可选配方"></div><section class="collection"><div class="collection-heading"><span class="collection-title">成品展示架 <small id="tray-count">0 / 4</small></span><span id="batch-count" title="本次打开页面后的累计出品数">00</span></div><p class="collection-meta">右后角四格 · 只展示最近四份</p><div id="batch-list" class="batch-list"><p>展示架还空着。先做第一份吧。</p></div></section><div class="sidebar-foot"><span class="little-square"></span> SMALL BATCH. LITTLE JOYS.</div></aside>
-<section class="workspace" aria-label="制作工作台">
-<div class="workspace-top"><div><div class="recipe-kicker" id="recipe-english">AVOCADO / MILK</div><h1 id="recipe-name">牛油果奶昔</h1></div><div class="stations" role="group" aria-label="工位"><button class="station-tab on" data-station="0" type="button"><b>01</b><span>备料</span></button><button class="station-tab" data-station="1" type="button"><b>02</b><span>搅打</span></button><button class="station-tab" data-station="2" type="button"><b>03</b><span>制冷</span></button><button class="station-tab" data-station="3" type="button"><b>04</b><span>出品</span></button><button id="blend-station" class="station-manual" type="button" disabled aria-label="进入搅拌机手动工位" title="接管搅拌机，按安全顺序手动操作">手动工位<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9.4M8.6 4.2 12.4 8l-3.8 3.8"/></svg></button><button id="cold-station" class="station-manual" type="button" disabled hidden aria-label="进入制冷机手动工位" title="接管制冷机，按安全顺序手动操作">手动工位<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9.4M8.6 4.2 12.4 8l-3.8 3.8"/></svg></button></div></div>
+  <header class="topbar">
+    <a class="brand" id="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="brand-text">
+        <strong id="brand-title">Voxel Cold Workshop</strong>
+        <small id="brand-sub">456-FRUIT MILKSHAKE SIMULATION LAB</small>
+      </span>
+    </a>
+    <div class="topbar-actions">
+      <span class="status-pill"><i class="status-dot"></i><span id="open-status">Ready to blend</span></span>
+      <button id="lang-toggle" class="pill-btn" type="button" aria-label="Switch language">中文 / EN</button>
+      <a class="pill-btn gh-link" href="https://github.com/Furinaaa-Cancan/voxel-cold-workshop" target="_blank" rel="noreferrer">
+        GitHub ↗
+      </a>
+    </div>
+  </header>
 
-<div id="station-panel" class="station-panel" hidden aria-live="polite">
-  <div class="station-panel-head"><span>STATION 03 · COLD UNIT</span><button id="manual-exit" type="button">退出工位 ×</button></div>
-  <h3>制冷机 · 手动流程</h3>
-  <p id="manual-note">上盖关闭。先打开料槽，才能加入原料。</p>
-  <div class="manual-sequence" role="group" aria-label="制冷机手动流程">
-    <button id="manual-open" type="button"><b>01</b><span>打开上盖</span></button>
-    <button id="manual-load" type="button" disabled><b>02</b><span>加入原料</span></button>
-    <button id="manual-close" type="button" disabled><b>03</b><span>合上上盖</span></button>
-    <button id="manual-start" type="button" disabled><b>04</b><span>启动制冷</span></button>
-  </div>
-  <button id="manual-continue" class="manual-continue" type="button" hidden>交回自动出品<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M12.6 4.4v2.4a2.6 2.6 0 0 1-2.6 2.6H3.6"/><path d="M6.4 6.6 3.6 9.4l2.8 2.8"/></svg></button>
-</div>
-<div id="blend-panel" class="station-panel blend-panel" hidden aria-live="polite">
-  <div class="station-panel-head"><span>STATION 02 · BLENDER</span><button id="blend-exit" type="button">退出工位 ×</button></div>
-  <h3>搅拌机 · 手动流程</h3>
-  <p id="blend-note">搅拌杯正在进入工位；先让杯体与已移开的杯盖完全就位。</p>
-  <div class="manual-sequence blend-sequence" role="group" aria-label="搅拌机手动流程">
-    <button id="blend-open" type="button"><b>01</b><span>就位 · 开盖</span></button>
-    <button id="blend-load" type="button" disabled><b>02</b><span>果块 · 加奶</span></button>
-    <button id="blend-close" type="button" disabled><b>03</b><span>合上杯盖</span></button>
-    <button id="blend-start" type="button" disabled><b>04</b><span>启动搅打</span></button>
-    <button id="blend-stop" type="button" disabled><b>05</b><span>停机稳住</span></button>
-    <button id="blend-pour" type="button" disabled><b>06</b><span>开盖 · 倒出</span></button>
-  </div>
-  <button id="blend-continue" class="manual-continue" type="button" hidden>交回自动收尾<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M12.6 4.4v2.4a2.6 2.6 0 0 1-2.6 2.6H3.6"/><path d="M6.4 6.6 3.6 9.4l2.8 2.8"/></svg></button>
-</div>
-<div id="stage" class="stage"><div id="loading" class="loading">工作台准备中…</div></div><span class="world-caption" id="world-caption">拖动工作台 · 360° 环视</span>
-<div class="work-bottom"><div class="step-copy"><div class="step-name-row"><span id="stage-number">01</span><h3 id="stage-name">原果</h3><span id="run-state" class="run-state">等待开工</span></div><p id="stage-note">一颗饱满的牛油果，刚刚好。</p><div id="ingredients" class="ingredients"></div></div><div class="actions"><button id="surprise" class="secondary" hidden>还有一个小惊喜<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9.4M8.6 4.2 12.4 8l-3.8 3.8"/></svg></button><button id="play" class="primary"><span id="play-label">开始制作</span><span id="play-icon" aria-hidden="true"></span></button><button id="preview" class="preview">看成品</button></div></div>
-<form id="url-form" class="url-panel" hidden><label for="destination">让这个入口，通往你的主页</label><div class="url-row"><input id="destination" type="url" value="https://furinaaa-cancan.github.io/coldlab/" aria-label="二维码目标网址" spellcheck="false" required><button id="apply" type="submit">替换</button><button id="save-code" type="button">保存</button></div><p id="demo-note">当前指向这个页面本身：扫一扫，就能在手机上打开它。</p><p id="url-error" role="alert"></p></form>
-</section></main>
-<footer class="footer"><div class="transport"><button id="reset" class="text-button" aria-label="重置当前制作"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M12.9 6.6A5.1 5.1 0 1 0 13.1 9.2"/><path d="M13.2 3.2v3.4H9.8"/></svg>重置</button><div id="steps" class="steps" aria-label="制作步骤"></div><input id="timeline" type="range" min="0" max="35.9" step="0.01" value="0" aria-label="制作进度"><span id="clock">00 / 36s</span></div><div class="settings"><button id="speed" class="text-button" aria-pressed="false">0.5× 慢放</button><button id="motion" class="text-button" aria-pressed="true">震动 <span id="motion-state">开</span></button><button id="sound" class="text-button" aria-pressed="false">声音 <span id="sound-state">关</span></button><button id="quality" class="text-button" aria-pressed="false">画质 标准</button></div></footer>
-<div class="disclaimer">艺术化工序演示 · 非真实制作时长</div><div id="toast" class="toast" role="status" aria-live="polite"></div><noscript>这个交互工作台需要启用 JavaScript。</noscript><script type="module" src="/src/vite-entry.js"></script></body></html>
+  <main class="studio">
+    <!-- LEFT: 456 Fruit Lab & Formula Builder -->
+    <aside class="panel lab-panel" aria-label="Fruit Lab">
+      <div class="mode-tabs" role="tablist">
+        <button id="tab-lab" class="mode-tab active" type="button" role="tab" aria-selected="true">456 Fruit Lab</button>
+        <button id="tab-presets" class="mode-tab" type="button" role="tab" aria-selected="false">Curated Mixes</button>
+      </div>
+
+      <!-- Active Mix Basket (always visible) -->
+      <section class="basket-card">
+        <div class="section-head">
+          <div>
+            <h2 id="basket-title">Active Mix</h2>
+            <p id="basket-sub" class="muted">Pick 1–3 fruits from 75 families</p>
+          </div>
+          <button id="random-mix" class="accent-btn" type="button">🎲 <span id="random-mix-label">Random Mix</span></button>
+        </div>
+        <div id="basket-list" class="basket-list"></div>
+      </section>
+
+      <!-- Simulation Parameters -->
+      <section class="controls-card">
+        <div class="control-group">
+          <label class="control-label" id="base-label">Liquid Base</label>
+          <div id="base-pills" class="base-pills" role="group"></div>
+        </div>
+        <div class="slider-grid">
+          <label class="slider-row">
+            <span class="slider-meta"><span id="ice-label">Ice Cubes</span><strong id="ice-val">25%</strong></span>
+            <input id="ice-slider" type="range" min="0" max="100" step="5" value="25" />
+          </label>
+          <label class="slider-row">
+            <span class="slider-meta"><span id="blend-label">Blend Texture</span><strong id="blend-val">Velvety</strong></span>
+            <input id="blend-slider" type="range" min="20" max="100" step="5" value="85" />
+          </label>
+        </div>
+      </section>
+
+      <!-- View A: 456-Fruit Browser -->
+      <section id="view-lab" class="atlas-browser">
+        <div class="search-bar">
+          <input id="fruit-search" type="search" placeholder="Search 456 fruits..." autocomplete="off" />
+          <span id="atlas-count" class="count-tag">456</span>
+        </div>
+        <div id="family-pills" class="family-pills" role="group"></div>
+        <div id="fruit-grid" class="fruit-grid"></div>
+      </section>
+
+      <!-- View B: Curated Presets -->
+      <section id="view-presets" class="presets-list" hidden></section>
+    </aside>
+
+    <!-- CENTER: Interactive 3D Workbench Stage -->
+    <section class="stage-column" aria-label="3D Workbench">
+      <div class="stage-header">
+        <div class="recipe-heading">
+          <span id="recipe-sub" class="kicker">HASS AVOCADO · WHOLE MILK</span>
+          <h1 id="recipe-title">Velvet Hass Avocado Shake</h1>
+        </div>
+        <div class="station-bar" role="group">
+          <button class="station-btn on" data-station="0" type="button"><b>01</b><span data-i18n="stationPrep">Prep</span></button>
+          <button class="station-btn" data-station="1" type="button"><b>02</b><span data-i18n="stationBlend">Blend</span></button>
+          <button class="station-btn" data-station="3" type="button"><b>03</b><span data-i18n="stationServe">Serve</span></button>
+          <button id="manual-btn" class="station-btn manual-trigger" type="button" disabled>
+            <span id="manual-btn-label">Manual Blender</span> →
+          </button>
+        </div>
+      </div>
+
+      <div class="stage-wrap">
+        <div id="stage" class="stage-canvas">
+          <div id="loading" class="loading-overlay">Warming up the workbench…</div>
+        </div>
+        <div id="glb-badge" class="glb-badge" hidden>Loading 3D fruit GLB…</div>
+        <div id="cultivar-pill" class="cultivar-pill"></div>
+        <span id="drag-hint" class="drag-hint">Drag stage · 360° orbit</span>
+
+        <!-- Manual Blender Safety Overlay -->
+        <div id="blend-panel" class="manual-panel" hidden aria-live="polite">
+          <div class="manual-head">
+            <span id="manual-title">Blender · Manual Safety Sequence</span>
+            <button id="blend-exit" type="button">Exit ×</button>
+          </div>
+          <p id="blend-note" class="muted"></p>
+          <div class="manual-steps">
+            <button id="blend-open" type="button"><b>01</b><span id="ms-open">Dock & Open</span></button>
+            <button id="blend-load" type="button" disabled><b>02</b><span id="ms-load">Load & Pour</span></button>
+            <button id="blend-close" type="button" disabled><b>03</b><span id="ms-close">Seal Lid</span></button>
+            <button id="blend-start" type="button" disabled><b>04</b><span id="ms-start">Pulse Blend</span></button>
+            <button id="blend-stop" type="button" disabled><b>05</b><span id="ms-stop">Stop Motor</span></button>
+            <button id="blend-pour" type="button" disabled><b>06</b><span id="ms-pour">Uncap & Pour</span></button>
+          </div>
+          <button id="blend-continue" class="accent-btn" type="button" hidden>Auto-Finish</button>
+        </div>
+
+        <!-- QR Share Overlay -->
+        <div id="qr-panel" class="qr-panel" hidden>
+          <div class="manual-head">
+            <strong id="qr-panel-title">Shareable Voxel Recipe QR</strong>
+            <button id="qr-close" type="button">Back to Bench</button>
+          </div>
+          <p id="qr-panel-note" class="muted"></p>
+          <div class="qr-actions">
+            <input id="share-url-input" type="text" readonly />
+            <button id="copy-url-btn" class="primary-btn" type="button">Copy Recipe URL</button>
+            <button id="save-qr-btn" class="ghost-btn" type="button">Save QR PNG</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step narration + Main Actions -->
+      <div class="stage-bar">
+        <div class="step-info">
+          <div class="step-title-line">
+            <span id="step-num" class="step-num">01</span>
+            <h3 id="step-name">Whole Fruit</h3>
+            <span id="texture-badge" class="texture-badge">Velvety Smooth</span>
+          </div>
+          <p id="step-note" class="muted"></p>
+        </div>
+        <div class="primary-actions">
+          <button id="play-btn" class="primary-btn" type="button">▶ <span id="play-label">Start Blending</span></button>
+          <button id="preview-btn" class="ghost-btn" type="button">Preview Cup</button>
+          <button id="qr-btn" class="ghost-btn" type="button">✨ <span id="qr-label">3D QR Card</span></button>
+          <button id="snapshot-btn" class="ghost-btn" type="button">📷 <span id="snapshot-label">Snapshot</span></button>
+        </div>
+      </div>
+
+      <!-- Timeline & Workbench Controls -->
+      <div class="transport-bar">
+        <button id="reset-btn" class="tiny-btn" type="button">↺ <span id="reset-label">Reset</span></button>
+        <div id="step-dots" class="step-dots"></div>
+        <input id="timeline" type="range" min="0" max="35.9" step="0.01" value="0" aria-label="Timeline" />
+        <span id="clock" class="clock">00 / 36s</span>
+        <div class="toggle-group">
+          <button id="speed-btn" class="tiny-btn" type="button">1×</button>
+          <button id="motion-btn" class="tiny-btn active" type="button"><span id="motion-label">Shake</span>: <b id="motion-val">On</b></button>
+          <button id="sound-btn" class="tiny-btn" type="button"><span id="sound-label">Audio</span>: <b id="sound-val">Off</b></button>
+          <button id="quality-btn" class="tiny-btn" type="button"><span id="quality-label">Quality</span>: <b id="quality-val">HD</b></button>
+        </div>
+      </div>
+
+      <!-- Bottom Strip: Flavor Simulation + Serving Shelf -->
+      <div class="bottom-cards">
+        <section class="info-card flavor-card">
+          <div class="section-head">
+            <h3 id="flavor-title">Flavor & Texture Lab</h3>
+            <div id="swatch-strip" class="swatch-strip" aria-label="Simulated milkshake palette"></div>
+          </div>
+          <p id="tasting-note" class="tasting-note"></p>
+          <div id="flavor-bars" class="flavor-bars"></div>
+        </section>
+
+        <section class="info-card shelf-card">
+          <div class="section-head">
+            <h3 id="shelf-title">Serving Shelf</h3>
+            <div class="shelf-head-right">
+              <span id="shelf-count" class="count-tag">0 / 4</span>
+              <button id="share-btn" class="tiny-btn" type="button">🔗 <span id="share-label">Share Link</span></button>
+            </div>
+          </div>
+          <div id="shelf-list" class="shelf-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="disclaimer">Open-source 3D Fruit Milkshake Lab · 456 CC BY 4.0 GLB models</span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

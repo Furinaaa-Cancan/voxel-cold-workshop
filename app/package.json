@@ -1,15 +1,16 @@
 {
-  "name": "little-cold-lab",
-  "version": "0.14.1",
+  "name": "voxel-cold-workshop",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A coarse-voxel multi-recipe milkshake and soft-serve workbench.",
+  "description": "Interactive 3D voxel fruit milkshake simulation lab powered by 456 open-source fruit GLB models.",
   "scripts": {
+    "prepare:atlas": "node scripts/prepare-atlas.mjs",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
     "check": "tsc --noEmit",
-    "build:offline": "tsc && node scripts/build-offline.mjs"
+    "test": "node --experimental-strip-types --test src/simulation/engine.test.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "three": "0.180.0"
