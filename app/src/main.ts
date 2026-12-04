@@ -49,10 +49,24 @@ const STEPS: StepDef[] = [
   { start: 33.8, view: 35.9, key: 'serve', station: 3 },
 ];
 
+const PLAY_ICON = {
+  play: '<svg class="icon" viewBox="0 0 16 16"><path d="M5.2 3.3v9.4L12.6 8z" fill="currentColor" stroke="none"/></svg>',
+  pause: '<svg class="icon" viewBox="0 0 16 16"><path d="M5.6 3.6v8.8M10.4 3.6v8.8"/></svg>',
+  restart: '<svg class="icon" viewBox="0 0 16 16"><path d="M12.9 6.6A5.1 5.1 0 1 0 13.1 9.2"/><path d="M13.2 3.2v3.4H9.8"/></svg>',
+};
+
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
+}
+
+function setRangeFill(input: HTMLInputElement): void {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value || 0);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty('--progress', `${pct.toFixed(1)}%`);
 }
 
 async function boot(): Promise<void> {
@@ -60,11 +74,9 @@ async function boot(): Promise<void> {
   const familyMap = new Map(atlas.groups.map((g) => [g.id, g]));
 
   let locale: Locale = detectLocale();
-  let activeTab: 'lab' | 'presets' = 'lab';
   let searchQuery = '';
   let selectedFamily = 'all';
 
-  // Restore shared recipe from URL query params if present; otherwise load signature avocado mix
   const decoded = decodeMixFromParams(window.location.search, atlas);
   let config: MixConfig = decoded ?? structuredClone(CURATED_PRESETS[0].config);
   let sim: SimulationResult = simulateMix(atlas, config);
@@ -100,6 +112,7 @@ async function boot(): Promise<void> {
 
   const glbBadge = el('glb-badge');
   const stageHost = el('stage');
+  const timelineInput = el<HTMLInputElement>('timeline');
   const world = new MilkshakeLabWorld(stageHost, (loading) => {
     glbBadge.hidden = !loading;
     if (!loading) dirty = true;
@@ -114,7 +127,7 @@ async function boot(): Promise<void> {
     t.textContent = msg;
     t.classList.add('visible');
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => t.classList.remove('visible'), 2500);
+    toastTimer = window.setTimeout(() => t.classList.remove('visible'), 2400);
   }
 
   function buildShareUrl(): string {
@@ -128,14 +141,12 @@ async function boot(): Promise<void> {
 
   function syncUrlSilently(): void {
     const qs = encodeMixToParams(config, locale, atlas);
-    const next = `${window.location.pathname}?${qs}`;
-    window.history.replaceState(null, '', next);
+    window.history.replaceState(null, '', `${window.location.pathname}?${qs}`);
   }
 
   function applySimulation(resetClock = true): void {
     sim = simulateMix(atlas, config);
-    const shareUrl = buildShareUrl();
-    world.setSimulation(sim, shareUrl);
+    world.setSimulation(sim, buildShareUrl());
     if (resetClock) {
       exitManual();
       state.t = 0;
@@ -158,14 +169,14 @@ async function boot(): Promise<void> {
   function applyLocale(): void {
     const s = S();
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-    document.title = locale === 'zh' ? '体素冷饮工坊 · 456 款水果奶昔 3D 仿真实验室' : 'Voxel Cold Workshop · 456-Fruit Milkshake Lab';
+    document.title = locale === 'zh' ? '体素冷饮工坊 · 456 水果奶昔实验室' : 'Voxel Cold Workshop · 456 Fruits';
     el('brand-title').textContent = s.brandTitle;
     el('brand-sub').textContent = s.brandSub;
-    el('tab-lab').textContent = s.tabLab;
-    el('tab-presets').textContent = s.tabPresets;
-    el('basket-title').textContent = s.mixBasketTitle;
-    el('basket-sub').textContent = s.mixBasketSub;
-    el('random-mix-label').textContent = s.randomMix;
+    el('tab-lab').textContent = locale === 'zh' ? '水果图鉴' : 'Atlas';
+    el('tab-presets').textContent = locale === 'zh' ? '精选配方' : 'Presets';
+    el('tab-params').textContent = locale === 'zh' ? '调制参数' : 'Lab';
+    el('basket-title').textContent = locale === 'zh' ? '当前配比' : 'CURRENT MIX';
+    el('random-mix-label').textContent = locale === 'zh' ? '随机' : 'Random';
     el('base-label').textContent = s.baseLiquidLabel;
     el('ice-label').textContent = s.iceLabel;
     el('blend-label').textContent = s.blendLabel;
@@ -173,6 +184,7 @@ async function boot(): Promise<void> {
     el('manual-btn-label').textContent = s.manualBlender;
     el('preview-btn').textContent = s.jumpFinished;
     el('snapshot-label').textContent = s.screenshot;
+    el('share-label').textContent = s.shareRecipe;
     el('reset-label').textContent = s.reset;
     el('motion-label').textContent = s.motionLabel;
     el('sound-label').textContent = s.soundLabel;
@@ -181,13 +193,11 @@ async function boot(): Promise<void> {
     el('glb-badge').textContent = s.loadingGlb;
     el('flavor-title').textContent = s.flavorTitle;
     el('shelf-title').textContent = s.shelfTitle;
-    el('share-label').textContent = s.shareRecipe;
-    el('disclaimer').textContent = s.disclaimer;
     el('qr-panel-title').textContent = s.qrPanelTitle;
     el('qr-panel-note').textContent = s.qrPanelNote;
-    el('qr-close').textContent = s.qrBack;
-    el('copy-url-btn').textContent = s.copyLink;
-    el('save-qr-btn').textContent = s.saveQr;
+    el('qr-close').textContent = locale === 'zh' ? '返回 ×' : 'Back ×';
+    el('copy-url-btn').textContent = locale === 'zh' ? '复制' : 'Copy';
+    el('save-qr-btn').textContent = locale === 'zh' ? '保存' : 'Save';
     el('manual-title').textContent = s.manualPanelTitle;
     el('blend-exit').textContent = s.manualExit;
     el('blend-continue').textContent = s.manualContinue;
@@ -217,6 +227,7 @@ async function boot(): Promise<void> {
   }
 
   function renderBasket(): void {
+    el('swatch-strip').innerHTML = sim.colors.map((c) => `<i style="background:${c}" title="${c}"></i>`).join('');
     const wrap = el('basket-list');
     wrap.innerHTML = sim.resolvedFruits
       .map(
@@ -225,11 +236,11 @@ async function boot(): Promise<void> {
         <img class="basket-thumb" src="${thumbUrl(entry.id)}" alt="${entry.name}" loading="lazy" />
         <div class="basket-info">
           <span class="basket-name">${locale === 'zh' ? family.zh : family.en} · ${entry.name}</span>
-          <span class="basket-meta">${entry.id.split('_')[0]} · ${family.scientific}</span>
+          <span class="basket-meta">${entry.id.split('_')[0]}</span>
         </div>
         <div class="ratio-controls">
           <button class="ratio-btn" type="button" data-ratio-dec="${entry.id}" aria-label="Decrease">−</button>
-          <span class="ratio-val">${parts}×</span>
+          <span class="ratio-val">${parts}</span>
           <button class="ratio-btn" type="button" data-ratio-inc="${entry.id}" aria-label="Increase">+</button>
           ${
             config.fruits.length > 1
@@ -269,15 +280,20 @@ async function boot(): Promise<void> {
       });
     });
 
-    el<HTMLInputElement>('ice-slider').value = String(config.ice);
+    const iceEl = el<HTMLInputElement>('ice-slider');
+    iceEl.value = String(config.ice);
+    setRangeFill(iceEl);
     el('ice-val').textContent = `${config.ice}%`;
-    el<HTMLInputElement>('blend-slider').value = String(config.blend);
+
+    const blendEl = el<HTMLInputElement>('blend-slider');
+    blendEl.value = String(config.blend);
+    setRangeFill(blendEl);
     el('blend-val').textContent = locale === 'zh' ? sim.texture.zh : sim.texture.en;
   }
 
   function renderFamilyPills(): void {
     const wrap = el('family-pills');
-    const pills = [
+    wrap.innerHTML = [
       `<button type="button" class="family-pill${selectedFamily === 'all' ? ' active' : ''}" data-fam="all">${S().allFamilies}</button>`,
       ...atlas.groups.map(
         (g) =>
@@ -285,8 +301,7 @@ async function boot(): Promise<void> {
             locale === 'zh' ? g.zh : g.en
           }</button>`,
       ),
-    ];
-    wrap.innerHTML = pills.join('');
+    ].join('');
     wrap.querySelectorAll<HTMLButtonElement>('[data-fam]').forEach((b) => {
       b.addEventListener('click', () => {
         selectedFamily = b.dataset.fam!;
@@ -298,10 +313,9 @@ async function boot(): Promise<void> {
 
   function renderFruitGrid(): void {
     const matches = searchFruits(atlas, searchQuery, selectedFamily);
-    el('atlas-count').textContent = S().showingCount(matches.length, atlas.count);
+    el('atlas-count').textContent = `${matches.length}`;
     const selectedIds = new Set(config.fruits.map((f) => f.id));
-    // Cap initial visible slice at 120 when unfiltered for snappy scrolling; search/family shows all matches
-    const visible = !searchQuery && selectedFamily === 'all' ? matches.slice(0, 96) : matches;
+    const visible = !searchQuery && selectedFamily === 'all' ? matches.slice(0, 90) : matches;
 
     const grid = el('fruit-grid');
     grid.innerHTML = visible
@@ -330,7 +344,7 @@ async function boot(): Promise<void> {
     const wrap = el('view-presets');
     wrap.innerHTML = CURATED_PRESETS.map((preset) => {
       const previewSim = simulateMix(atlas, preset.config);
-      const grad = `linear-gradient(135deg, ${previewSim.colors[0]}, ${previewSim.colors[2]}, ${previewSim.colors[3]})`;
+      const grad = `linear-gradient(135deg, ${previewSim.colors[0]}, ${previewSim.colors[2]})`;
       return `
       <button type="button" class="preset-card" data-preset="${preset.id}">
         <span class="preset-swatch" style="background:${grad}"></span>
@@ -354,36 +368,32 @@ async function boot(): Promise<void> {
   }
 
   function renderCultivarPills(): void {
-    el('cultivar-pill').innerHTML = sim.resolvedFruits
-      .map(
-        ({ entry, family }) => `
-        <span class="cultivar-chip">
-          <span class="fruit-dot" style="background:${entry.skin[0]}"></span>
-          ${locale === 'zh' ? `${family.zh} · ${entry.name}` : `${entry.name} (${family.en})`}
-        </span>`,
-      )
-      .join('');
+    const items = [
+      ...sim.resolvedFruits.map(({ entry, family }) =>
+        locale === 'zh' ? `${family.zh}（${entry.name}）` : `${entry.name}`,
+      ),
+      locale === 'zh' ? sim.base.zh : sim.base.en,
+    ];
+    el('cultivar-pill').innerHTML = items.map((label) => `<span>${label}</span>`).join('');
   }
 
   function renderFlavorCard(): void {
     const s = S();
-    el('swatch-strip').innerHTML = sim.colors.map((c) => `<i style="background:${c}" title="${c}"></i>`).join('');
     el('tasting-note').textContent = locale === 'zh' ? sim.tastingNoteZh : sim.tastingNoteEn;
-
-    const stats: Array<[string, number, string]> = [
-      [s.statSweet, sim.flavor.sweet, '#d97b6c'],
-      [s.statTart, sim.flavor.tart, '#e5b24c'],
-      [s.statCreamy, sim.flavor.creamy, '#7e9d76'],
-      [s.statFresh, sim.flavor.fresh, '#5aa0a8'],
-      [s.statExotic, sim.flavor.exotic, '#8c6aa8'],
+    const stats: Array<[string, number]> = [
+      [s.statSweet, sim.flavor.sweet],
+      [s.statTart, sim.flavor.tart],
+      [s.statCreamy, sim.flavor.creamy],
+      [s.statFresh, sim.flavor.fresh],
+      [s.statExotic, sim.flavor.exotic],
     ];
-
     el('flavor-bars').innerHTML = stats
       .map(
-        ([label, val, color]) => `
+        ([label, val]) => `
         <div class="flavor-stat">
-          <div class="flavor-stat-head"><span>${label}</span><span>${val}</span></div>
-          <div class="flavor-track"><div class="flavor-fill" style="width:${val}%;background:${color}"></div></div>
+          <span>${label}</span>
+          <div class="flavor-track"><div class="flavor-fill" style="width:${val}%"></div></div>
+          <span>${val}</span>
         </div>`,
       )
       .join('');
@@ -393,7 +403,7 @@ async function boot(): Promise<void> {
     el('shelf-count').textContent = `${shelf.length} / 4`;
     const list = el('shelf-list');
     if (shelf.length === 0) {
-      list.innerHTML = `<p class="muted" style="font-size:12px">${S().shelfEmpty}</p>`;
+      list.innerHTML = `<p class="tasting-note">${S().shelfEmpty}</p>`;
       return;
     }
     list.innerHTML = shelf
@@ -403,7 +413,7 @@ async function boot(): Promise<void> {
         (cup, idx) => `
         <button type="button" class="shelf-item" data-shelf-idx="${shelf.length - 1 - idx}">
           <span class="shelf-dot" style="background:${cup.colors[1]}"></span>
-          <span class="shelf-name">${locale === 'zh' ? cup.titleZh : cup.titleEn}</span>
+          <span>${locale === 'zh' ? cup.titleZh : cup.titleEn}</span>
         </button>`,
       )
       .join('');
@@ -456,7 +466,7 @@ async function boot(): Promise<void> {
 
   function buildStepDots(): void {
     el('step-dots').innerHTML = STEPS.map(
-      (st, idx) => `<button type="button" class="step-dot" data-step="${idx}" title="${S().steps[st.key][0]}"></button>`,
+      (st, idx) => `<button type="button" class="step-dot" data-step="${idx}" title="${S().steps[st.key][0]}"><span></span></button>`,
     ).join('');
     document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => {
       b.addEventListener('click', () => seek(STEPS[Number(b.dataset.step)].view));
@@ -571,9 +581,11 @@ async function boot(): Promise<void> {
         : state.t > 0.1
           ? s.playResume
           : s.playStart;
+    el('play-icon').innerHTML = state.running ? PLAY_ICON.pause : done ? PLAY_ICON.restart : PLAY_ICON.play;
     el('qr-label').textContent = state.revealing ? s.qrBack : s.qrMorph;
     el<HTMLButtonElement>('manual-btn').disabled = state.revealing;
-    el<HTMLInputElement>('timeline').value = String(t.toFixed(2));
+    timelineInput.value = String(t.toFixed(2));
+    setRangeFill(timelineInput);
     el('clock').textContent = `${String(Math.floor(t)).padStart(2, '0')} / 36s`;
 
     if (done && !state.counted) {
@@ -638,7 +650,9 @@ async function boot(): Promise<void> {
     }
     exitManual();
     const shareUrl = buildShareUrl();
-    world.setUrl(shareUrl);
+    try {
+      world.setUrl(shareUrl);
+    } catch {}
     el<HTMLInputElement>('share-url-input').value = shareUrl;
     el('qr-panel').hidden = false;
     state.revealing = true;
@@ -650,27 +664,22 @@ async function boot(): Promise<void> {
   }
 
   function copyShareLink(): void {
-    const url = buildShareUrl();
-    void navigator.clipboard?.writeText(url).catch(() => {});
+    void navigator.clipboard?.writeText(buildShareUrl()).catch(() => {});
     showToast(S().copiedToast);
   }
 
-  // Bind UI Events
-  el('tab-lab').addEventListener('click', () => {
-    activeTab = 'lab';
-    el('tab-lab').classList.add('active');
-    el('tab-presets').classList.remove('active');
-    el('view-lab').hidden = false;
-    el('view-presets').hidden = true;
-  });
+  function switchTab(which: 'lab' | 'presets' | 'params'): void {
+    el('tab-lab').classList.toggle('active', which === 'lab');
+    el('tab-presets').classList.toggle('active', which === 'presets');
+    el('tab-params').classList.toggle('active', which === 'params');
+    el('view-lab').hidden = which !== 'lab';
+    el('view-presets').hidden = which !== 'presets';
+    el('view-params').hidden = which !== 'params';
+  }
 
-  el('tab-presets').addEventListener('click', () => {
-    activeTab = 'presets';
-    el('tab-presets').classList.add('active');
-    el('tab-lab').classList.remove('active');
-    el('view-lab').hidden = true;
-    el('view-presets').hidden = false;
-  });
+  el('tab-lab').addEventListener('click', () => switchTab('lab'));
+  el('tab-presets').addEventListener('click', () => switchTab('presets'));
+  el('tab-params').addEventListener('click', () => switchTab('params'));
 
   el('random-mix').addEventListener('click', () => {
     config = pickRandomMix(atlas);
@@ -713,7 +722,7 @@ async function boot(): Promise<void> {
   el('save-qr-btn').addEventListener('click', () => {
     const a = document.createElement('a');
     a.href = world.exportQrPng(locale === 'zh' ? sim.titleZh : sim.titleEn);
-    a.download = `voxel-recipe-qr.png`;
+    a.download = 'voxel-recipe-qr.png';
     a.click();
   });
 
@@ -725,7 +734,7 @@ async function boot(): Promise<void> {
     showToast(S().screenshotSaved);
   });
 
-  el<HTMLInputElement>('timeline').addEventListener('input', (ev) => {
+  timelineInput.addEventListener('input', (ev) => {
     seek(Number((ev.target as HTMLInputElement).value));
   });
 
@@ -776,7 +785,7 @@ async function boot(): Promise<void> {
     dirty = true;
   });
 
-  // 360-degree drag-to-orbit on stage
+  // 360-degree drag-to-orbit
   let dragging = false;
   let startX = 0;
   let startOrbit = 0;
@@ -802,14 +811,12 @@ async function boot(): Promise<void> {
     dirty = true;
   });
 
-  // Initial setup
   world.setMotion(state.motion);
   buildStepDots();
   applySimulation(true);
   applyLocale();
   el('loading').hidden = true;
 
-  // Main render loop
   function frame(now: number): void {
     const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
