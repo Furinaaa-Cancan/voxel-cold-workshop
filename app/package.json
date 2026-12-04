@@ -1,0 +1,24 @@
+{
+  "name": "little-cold-lab",
+  "version": "0.14.1",
+  "private": true,
+  "type": "module",
+  "description": "A coarse-voxel multi-recipe milkshake and soft-serve workbench.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "build:offline": "tsc && node scripts/build-offline.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.2",
+    "vite": "7.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

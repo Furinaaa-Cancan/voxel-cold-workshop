@@ -73,7 +73,7 @@ species; the notes say so. The models show typical appearance for comparison and
 Models, images and catalog data: **[Creative Commons Attribution 4.0 International](LICENSE)** (CC BY 4.0).
 You may copy, modify and use them commercially; give credit, link the license and say if you changed them. For example:
 
-> Voxel Fruit Atlas by Furinaaa-Cancan — https://github.com/Furinaaa-Cancan/voxel-fruit-atlas — CC BY 4.0
+> Voxel Fruit Atlas by Furinaaa-Cancan — https://github.com/Furinaaa-Cancan/voxel-cold-workshop — CC BY 4.0
 
 The reference links in the catalog point to third-party pages and are not covered by this license.
 

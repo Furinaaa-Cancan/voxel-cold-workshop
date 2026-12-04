@@ -1,2 +1,6 @@
 ._*
 .DS_Store
+node_modules/
+app/dist/
+app/dist-offline/
+app/build/
