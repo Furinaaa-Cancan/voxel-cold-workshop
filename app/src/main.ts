@@ -1,8 +1,5 @@
-import * as THREE from 'three';
+import './engine/threeGlobal.js';
 import './style.css';
-
-// Provide global THREE before initializing the voxel workbench engine
-(window as unknown as { THREE: typeof THREE }).THREE = THREE;
 
 import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
 import {
@@ -121,7 +118,7 @@ async function boot(): Promise<void> {
   }
 
   function buildShareUrl(): string {
-    const qs = encodeMixToParams(config, locale);
+    const qs = encodeMixToParams(config, locale, atlas);
     const l = window.location;
     if (/^https?:$/.test(l.protocol) && !/^(localhost|127\.|0\.0\.0\.0)/.test(l.hostname)) {
       return `${l.origin}${l.pathname}?${qs}`;
@@ -130,7 +127,7 @@ async function boot(): Promise<void> {
   }
 
   function syncUrlSilently(): void {
-    const qs = encodeMixToParams(config, locale);
+    const qs = encodeMixToParams(config, locale, atlas);
     const next = `${window.location.pathname}?${qs}`;
     window.history.replaceState(null, '', next);
   }

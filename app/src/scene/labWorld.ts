@@ -84,7 +84,11 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
       colors: sim.colors,
       description: sim.tastingNoteZh,
     };
-    this.setUrl(shareUrl);
+    try {
+      this.setUrl(shareUrl);
+    } catch {
+      this.setUrl('https://furinaaa-cancan.github.io/voxel-cold-workshop/');
+    }
     void this.loadActiveFruitModels(sim);
   }
 
@@ -142,7 +146,9 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
 
   protected override addServingShelf(out: Cube[]): void {
     add(out, this.servingRack, {}, 'serving-rack');
-    this.customShelf.forEach((cup, i) => add(out, buildCustomShelfCup(cup, i)));
+    if (this.customShelf) {
+      this.customShelf.forEach((cup, i) => add(out, buildCustomShelfCup(cup, i)));
+    }
   }
 
   private pickFruitChunkColor(seed: number): string {
@@ -273,6 +279,7 @@ export class MilkshakeLabWorld extends WorkbenchWorld {
   }
 
   private updateGlbFruits(t: number, idle: number): void {
+    if (!this.fruitGroup) return;
     const showGlb = this.loadedGlbCount > 0 && t < 6.85;
     this.fruitGroup.visible = showGlb;
     if (!showGlb) return;

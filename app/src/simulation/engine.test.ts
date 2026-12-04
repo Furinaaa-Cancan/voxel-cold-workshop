@@ -73,6 +73,11 @@ test('URL codec round-trips custom multi-fruit recipes losslessly', () => {
   const qs = encodeMixToParams(config, 'en');
   const decoded = decodeMixFromParams(qs, atlas);
   assert.deepEqual(decoded, config);
+
+  const compactQs = encodeMixToParams(config, 'en', atlas);
+  const fullUrl = `https://furinaaa-cancan.github.io/voxel-cold-workshop/?${compactQs}`;
+  assert.ok(fullUrl.length <= 100, `Compact QR URL too long (${fullUrl.length}): ${fullUrl}`);
+  assert.deepEqual(decodeMixFromParams(compactQs, atlas), config);
 });
 
 test('pickRandomMix always produces 2-3 distinct families from the 456-fruit atlas', () => {

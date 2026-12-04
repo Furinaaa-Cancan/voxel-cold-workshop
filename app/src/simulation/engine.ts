@@ -429,15 +429,22 @@ export function simulateMix(atlas: AtlasIndex, input: MixConfig): SimulationResu
   };
 }
 
-export function encodeMixToParams(config: MixConfig, locale?: 'en' | 'zh'): string {
-  const params = new URLSearchParams();
-  const fruitSpec = config.fruits.map((f) => (f.parts > 1 ? `${f.id}:${f.parts}` : f.id)).join(',');
-  params.set('f', fruitSpec);
-  params.set('b', config.base);
-  params.set('i', String(clamp(Math.round(config.ice), 0, 100)));
-  params.set('t', String(clamp(Math.round(config.blend), 20, 100)));
-  if (locale) params.set('lang', locale);
-  return params.toString();
+export function encodeMixToParams(config: MixConfig, locale?: 'en' | 'zh', atlas?: AtlasIndex): string {
+  const idToIndex = atlas ? new Map(atlas.fruits.map((f, idx) => [f.id, idx])) : null;
+  const fruitSpec = config.fruits
+    .map((f) => {
+      const token = idToIndex && idToIndex.has(f.id) ? String(idToIndex.get(f.id)) : f.id;
+      return f.parts > 1 ? `${token}x${f.parts}` : token;
+    })
+    .join('.');
+  const parts = [
+    `f=${fruitSpec}`,
+    `b=${config.base}`,
+    `i=${clamp(Math.round(config.ice), 0, 100)}`,
+    `t=${clamp(Math.round(config.blend), 20, 100)}`,
+  ];
+  if (locale) parts.push(`lang=${locale}`);
+  return parts.join('&');
 }
 
 export function decodeMixFromParams(search: string, atlas: AtlasIndex): MixConfig | null {
@@ -447,12 +454,19 @@ export function decodeMixFromParams(search: string, atlas: AtlasIndex): MixConfi
 
   const validIds = new Set(atlas.fruits.map((f) => f.id));
   const fruits: FruitSelection[] = [];
-  for (const token of rawFruits.split(',')) {
-    const [rawId, rawParts] = token.trim().split(':');
-    if (!rawId) continue;
-    // Allow either full id (ST-01_florida_brilliance) or unique prefix match
-    let matchedId = validIds.has(rawId) ? rawId : '';
-    if (!matchedId) {
+  for (const token of rawFruits.split(/[.,]/)) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^(.+?)(?:[:x]([1-3]))$/);
+    const rawId = match ? match[1] : trimmed;
+    const rawParts = match ? match[2] : '1';
+    let matchedId = '';
+    if (/^\d+$/.test(rawId)) {
+      const idx = Number.parseInt(rawId, 10);
+      if (idx >= 0 && idx < atlas.fruits.length) matchedId = atlas.fruits[idx].id;
+    } else if (validIds.has(rawId)) {
+      matchedId = rawId;
+    } else {
       const found = atlas.fruits.find((f) => f.id.startsWith(rawId));
       if (found) matchedId = found.id;
     }
