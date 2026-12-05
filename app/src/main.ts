@@ -181,8 +181,8 @@ async function boot(): Promise<void> {
 
   function applyLocale(): void {
     document.documentElement.lang = zh() ? 'zh-CN' : 'en';
-    document.title = zh() ? 'COOL CORNER · 体素冷饮工坊' : 'COOL CORNER · Voxel Cold Workshop';
-    el('brand-title').textContent = 'COOL CORNER';
+    document.title = zh() ? 'COOL Corner · 体素冷饮工坊' : 'COOL Corner · Voxel Cold Workshop';
+    el('brand-title').innerHTML = 'COOL <em>Corner</em>';
     el('lbl-score').textContent = zh() ? '得分' : 'SCORE';
     el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';

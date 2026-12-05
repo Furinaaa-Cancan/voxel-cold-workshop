@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" fill="none">
+  <defs>
+    <linearGradient id="skyBg" x1="0" y1="0" x2="1200" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#221b28"/>
+      <stop offset="36%" stop-color="#45303f"/>
+      <stop offset="70%" stop-color="#9e5a56"/>
+      <stop offset="100%" stop-color="#e9a97a"/>
+    </linearGradient>
+    <radialGradient id="sunHalo" cx="0.78" cy="0.62" r="0.46">
+      <stop offset="0%" stop-color="#ffefc9" stop-opacity="0.78"/>
+      <stop offset="38%" stop-color="#f7a97c" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#f7a97c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="duskArch" x1="16" y1="8" x2="68" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffdfb5"/>
+      <stop offset="52%" stop-color="#f2a29b"/>
+      <stop offset="100%" stop-color="#5d4d5c"/>
+    </linearGradient>
+    <linearGradient id="sunDisc" x1="42" y1="16" x2="42" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff8e3"/>
+      <stop offset="100%" stop-color="#ffb27e" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="goldRule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffe7c7" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffe7c7" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffe7c7" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Sunset Canvas -->
+  <rect width="1200" height="360" rx="22" fill="url(#skyBg)"/>
+  <rect width="1200" height="360" rx="22" fill="url(#sunHalo)"/>
+
+  <!-- Subtle Distant Twilight Voxel Skyline Silhouette (Right Horizon) -->
+  <g fill="#2b202d" fill-opacity="0.34">
+    <rect x="812" y="256" width="38" height="104"/>
+    <rect x="858" y="218" width="46" height="142"/>
+    <rect x="914" y="242" width="32" height="118"/>
+    <rect x="954" y="196" width="54" height="164"/>
+    <rect x="1018" y="232" width="40" height="128"/>
+    <rect x="1068" y="208" width="48" height="152"/>
+    <rect x="1126" y="250" width="36" height="110"/>
+  </g>
+  <!-- Warm Glowing Dusk Windows -->
+  <g fill="#ffdfaa" fill-opacity="0.58">
+    <rect x="868" y="232" width="6" height="8"/>
+    <rect x="880" y="232" width="6" height="8"/>
+    <rect x="868" y="250" width="6" height="8"/>
+    <rect x="966" y="212" width="7" height="9"/>
+    <rect x="980" y="212" width="7" height="9"/>
+    <rect x="994" y="212" width="7" height="9"/>
+    <rect x="966" y="232" width="7" height="9"/>
+    <rect x="994" y="232" width="7" height="9"/>
+    <rect x="1080" y="224" width="6" height="8"/>
+    <rect x="1094" y="224" width="6" height="8"/>
+    <rect x="1080" y="244" width="6" height="8"/>
+  </g>
+
+  <!-- Museum Hairline Inner Frame -->
+  <rect x="18" y="18" width="1164" height="324" rx="14" stroke="#fff4e4" stroke-opacity="0.22" stroke-width="1.2"/>
+
+  <!-- Bespoke COOL Corner Arch & Voxel Coupe Emblem (Centered Left-Balanced) -->
+  <g transform="translate(116, 98) scale(2.05)">
+    <path d="M12 31C12 17.745 20.954 9 32 9C43.046 9 52 17.745 52 31V51C52 53.761 49.761 56 47 56H17C14.239 56 12 53.761 12 51V31Z" fill="url(#duskArch)"/>
+    <path d="M14.5 31C14.5 19.2 22.3 11.5 32 11.5C41.7 11.5 49.5 19.2 49.5 31V50.5C49.5 52.157 48.157 53.5 46.5 53.5H17.5C15.843 53.5 14.5 52.157 14.5 50.5V31Z" stroke="#fff7eb" stroke-opacity="0.52" stroke-width="1.2"/>
+    <circle cx="32" cy="24" r="9.5" fill="url(#sunDisc)"/>
+    <rect x="8" y="31" width="48" height="2.2" rx="1.1" fill="#fff7eb" fill-opacity="0.86"/>
+    <path d="M36 14H40V18H37V27H33.5V16.5C33.5 15.12 34.62 14 36 14Z" fill="#fffaf0"/>
+    <path d="M21 26H43L40.5 48C40.25 50.1 38.5 51.5 36.4 51.5H27.6C25.5 51.5 23.75 50.1 23.5 48L21 26Z" fill="#fff9ef" fill-opacity="0.95"/>
+    <rect x="24" y="30" width="16" height="5" rx="1" fill="#f29b9b"/>
+    <rect x="24.8" y="36" width="14.4" height="5" rx="1" fill="#f7c894"/>
+    <rect x="25.6" y="42" width="12.8" height="5.5" rx="1" fill="#89ab81"/>
+    <rect x="24.5" y="21.5" width="5.5" height="5.5" rx="1" fill="#e86a76"/>
+    <rect x="25.6" y="22.5" width="2" height="2" fill="#ffd2d6"/>
+    <rect x="30.5" y="22.8" width="4.5" height="4.2" rx="0.8" fill="#ffffff"/>
+    <path d="M44.5 15.5L45.4 17.8L47.7 18.7L45.4 19.6L44.5 21.9L43.6 19.6L41.3 18.7L43.6 17.8L44.5 15.5Z" fill="#fff8e6"/>
+  </g>
+
+  <!-- Editorial Wordmark -->
+  <text x="282" y="176" fill="#fffaf2" font-family="Georgia, 'Times New Roman', serif" font-size="78" font-weight="700" letter-spacing="1.5">
+    COOL <tspan font-style="italic" font-weight="500" fill="#ffe1bf">Corner</tspan>
+  </text>
+
+  <!-- Hairline Divider -->
+  <rect x="282" y="198" width="480" height="1.2" fill="url(#goldRule)"/>
+
+  <!-- Refined Subtitle -->
+  <text x="284" y="232" fill="#fff2e2" fill-opacity="0.88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="500" letter-spacing="5.5">
+    VOXEL COLD WORKSHOP · COZY BARISTA &amp; STREET STROLL
+  </text>
+
+  <!-- Micro Metadata -->
+  <text x="284" y="266" fill="#ffe7cf" fill-opacity="0.62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" letter-spacing="2.2">
+    456 VOXEL FRUITS  ·  GOLDEN-HOUR 3D PAVILION  ·  QR CREATION POSTCARDS
+  </text>
+</svg>

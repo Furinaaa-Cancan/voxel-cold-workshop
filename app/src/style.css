@@ -217,8 +217,8 @@ button {
 .brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 14px;
+  gap: 8px;
+  padding: 5px 13px 5px 8px;
   border-radius: 999px;
   background: rgba(252, 249, 243, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.65);
@@ -227,25 +227,26 @@ button {
   width: fit-content;
 }
 
+.brand-mark {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  filter: drop-shadow(0 2px 5px rgba(24, 16, 20, 0.2));
+}
+
 .brand-pill strong {
   font-family: var(--display);
   font-variation-settings: 'SOFT' 100, 'opsz' 36;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
 }
 
-.brand-symbol {
-  display: grid;
-  grid-template-columns: repeat(2, 7px);
-  grid-template-rows: repeat(2, 7px);
-  gap: 2px;
-  transform: rotate(-4deg);
+.brand-pill strong em {
+  font-style: italic;
+  font-weight: 600;
 }
-.brand-symbol i:nth-child(1) { background: #f2b8b5; }
-.brand-symbol i:nth-child(2) { background: #e8cfa9; }
-.brand-symbol i:nth-child(3) { background: #81a66b; }
-.brand-symbol i:nth-child(4) { background: #a8d2e0; }
 
 /* Overcooked Order Cards */
 .orders-bar {
@@ -814,6 +815,28 @@ body:not(.mood-golden) .title-overlay {
   animation: steamRise 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.logo-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.title-emblem {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
+  filter: drop-shadow(0 8px 22px rgba(28, 16, 20, 0.36)) drop-shadow(0 0 16px rgba(255, 214, 168, 0.28));
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title-emblem:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+body:not(.mood-golden) .title-emblem {
+  filter: drop-shadow(0 6px 16px rgba(38, 52, 42, 0.16));
+}
+
 .game-logo {
   margin: 0;
   font-family: var(--display);
@@ -829,6 +852,7 @@ body:not(.mood-golden) .title-overlay {
 .game-logo em {
   font-style: italic;
   font-weight: 600;
+  color: #ffe3c2;
 }
 
 body:not(.mood-golden) .game-logo {
@@ -836,8 +860,41 @@ body:not(.mood-golden) .game-logo {
   text-shadow: 0 2px 20px rgba(255, 252, 245, 0.85);
 }
 
+body:not(.mood-golden) .game-logo em {
+  color: #5b7864;
+}
+
+.title-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 148px;
+  margin: 12px 0 8px;
+}
+
+.title-rule span {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 212, 0.65), transparent);
+}
+
+.title-rule i {
+  width: 4px;
+  height: 4px;
+  transform: rotate(45deg);
+  background: rgba(255, 236, 212, 0.82);
+}
+
+body:not(.mood-golden) .title-rule span {
+  background: linear-gradient(90deg, transparent, rgba(46, 66, 54, 0.34), transparent);
+}
+
+body:not(.mood-golden) .title-rule i {
+  background: rgba(46, 66, 54, 0.5);
+}
+
 .logo-sub {
-  margin-top: 10px;
+  margin-top: 0;
   font-family: var(--serif);
   font-size: 13px;
   font-weight: 500;

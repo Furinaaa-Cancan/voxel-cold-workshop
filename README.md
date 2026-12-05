@@ -1,115 +1,127 @@
-# COOL CORNER · Voxel Cold Workshop (体素冷饮工坊)
+<p align="center">
+  <img src="docs/logo-banner.svg" alt="COOL Corner — Voxel Cold Workshop" width="100%" />
+</p>
 
-[![Live Demo](https://img.shields.io/badge/▶_Live_Demo-GitHub_Pages-4d6b5a?style=for-the-badge)](https://furinaaa-cancan.github.io/voxel-cold-workshop/)
-[![Assets: 456 GLB](https://img.shields.io/badge/3D_Fruit_Models-456_GLB_(CC_BY_4.0)-d97a7e?style=for-the-badge)](fruit-atlas/CATALOG.md)
-[![Blender PBR Props](https://img.shields.io/badge/Kitchen_Assets-17_Blender_GLB-e2c49a?style=for-the-badge)](app/scripts/build-blender-assets.py)
-[![App License: MIT](https://img.shields.io/badge/App_Code-MIT-5b7868?style=for-the-badge)](app/LICENSE)
+<p align="center">
+  <a href="https://furinaaa-cancan.github.io/voxel-cold-workshop/"><img src="https://img.shields.io/badge/▶_Play_Live-COOL_Corner-4a3846?style=for-the-badge&logoColor=white" alt="Play Live" /></a>
+  <a href="fruit-atlas/CATALOG.md"><img src="https://img.shields.io/badge/Botanical_Atlas-456_Voxel_Fruits-c97a74?style=for-the-badge" alt="456 Voxel Fruits" /></a>
+  <a href="#copyright-non-commercial--anti-plagiarism-notice"><img src="https://img.shields.io/badge/License-Non--Commercial_·_No_Plagiarism-2e4236?style=for-the-badge" alt="Non-Commercial · No Plagiarism" /></a>
+</p>
 
-![Voxel Fruit Atlas — 456 Voxel Fruits](fruit-atlas/docs/banner.jpg)
-
-**An Overcooked-style 3D fruit milkshake kitchen game & interactive 3D atlas powered by 456 open-source voxel fruit GLB models across 75 botanical families and 17 Blender-crafted architectural & kitchen PBR assets.**
-
-Run the sunlit corner cold-drink shop **COOL CORNER**: grab any of **456 real fruit cultivars** from your 4 kitchen crates, wash at the auto-rinse sink, dice on 3 chopping boards, toss ingredients parabolically across the aisle into 2 autonomous blenders, pour into cups, and serve combo orders down the pass before the timer ticks out — or explore and download all 456 3D fruit GLB models in the built-in **Studio 3D Turntable Inspector**.
-
-基于 **75 大类、456 款开源体素水果 GLB 模型** 与 **17 套 Blender PBR 建筑/厨电模型** 打造的「胡闹厨房」风 3D 水果奶昔冷饮店互动平台：支持键盘/点击全自由走位与抛物线投料、双搅拌机并行打奶昔、连击出餐评分、白昼/黄金黄昏双光影切换，以及内置的 456 水果 3D 转盘图鉴与 GLB 一键下载。
-
----
-
-## Highlights · 核心特性
-
-- **Overcooked-Style 3D Kitchen Gameplay (`app/src/game/`)** — Full chef movement (`WASD`/Arrows + `Shift` dash), BFS obstacle pathfinding for click-to-move, `Space` interact/grab/pour/serve, `E` chop & toggle blenders, `Q`/Right-click parabolic throwing directly into blenders, auto-rinse sink, overblend alarm & recovery, and both **Rush Shift (营业狂潮)** and **Free Kitchen (自由厨房)** modes.
-- **COOL CORNER Architectural Pavilion & Studio IBL (`app/src/scene/`)** — 17 custom Blender 5.2 beveled PBR `.glb` assets (curved-corner cream plaster pavilion, thin cantilevered eaves with blush fascia, fluted blonde-oak cabinetry, apothecary glass dispensers, sculpted chef, patio umbrellas, street trees, vintage bicycle, lampposts, potted monstera) lit with Three.js `RoomEnvironment` PMREM reflections and Day / Golden Dusk mood toggle.
-- **456-Fruit 3D Turntable Atlas (`app/src/scene/fruitPreview.ts`)** — Search and filter all 75 botanical families / 456 cultivars with lightweight WebP thumbnails (0.8 MB total), drag-to-inspect any fruit in a live studio-lit 3D GLB viewer, stock any fruit straight onto the 4 kitchen crates, or download the standalone CC BY 4.0 `.glb` model directly.
-- **Dynamic Flavor & Color Simulation (`app/src/simulation/`)** — Pure, zero-DOM TypeScript simulation engine computing multi-fruit milkshake color ramps, 5-axis sensory flavor stats, and lossless compact recipe URL codecs.
-- **Procedural Web Audio Foley (`app/src/audio/`)** — Zero-asset synthesized water rinse, knife slice, ice clink, harmonic blender motor, warning beep, trash thud, and combo serve arpeggios.
-- **Blender + Tripo CLI 3D Pipeline (`app/scripts/`)** — Reproducible headless Blender 5.2 asset generator (`npm run blender:assets`) plus optional Tripo CLI hero-prop AI upgrade workflow (`npm run tripo:assets`).
+<p align="center">
+  <em>A golden-hour 3D voxel street-corner café where unhurried cold-drink craftsmanship becomes a keepsake postcard you can share with the world.</em>
+</p>
 
 ---
 
-## Controls · 操作方式
+## Overview
+
+**COOL Corner (Voxel Cold Workshop)** is an interactive 3D cozy barista & living street-corner stroll experience built with Three.js and TypeScript. Set at 17:45 on a sunlit-to-amber neighborhood corner, you step behind a curved-glass voxel counter stocked with **456 real fruit cultivars across 75 botanical families**—rinse, dice, blend, pour, and step outside to wander a living block bathed in dusk bloom.
+
+Every signature drink you craft can be framed inside the **Creation Postcard Studio**: an archival `900 × 1240` editorial keepsake featuring a live HDR snapshot of your café, a 4-color tasting strip, botanical fruit stamps, a 5-axis flavor radar, your title & signature, and a **scannable QR code & URL** that lets anyone open and replay your exact recipe in 3D.
+
+> **Play directly in your browser:** https://furinaaa-cancan.github.io/voxel-cold-workshop/
+
+---
+
+## Crafted Highlights
+
+### Golden-Hour Sunset Cinema & Unified Fine-Voxel World
+- **Exposed-Face Voxel Architecture (`app/src/scene/voxelEngine.ts`)** — Hand-tuned spatial palettes and face-culled voxel lattices unifying the curved bronze-mullioned storefront, fluted oak bar, terrazzo flooring, rooftop lavender planters, and surrounding street block with the 456 voxel fruit models.
+- **HDR Post-Processing Pipeline (`app/src/scene/kitchenScene.ts`)** — Real `EffectComposer + RenderPass + UnrealBloomPass + OutputPass` rendering a multi-band painted dusk sky dome, setting sun halo, slanting god rays, warm interior pendant glow, and dusk-lit neighborhood windows (with a Daylight toggle inside Settings).
+- **Living Street-Corner Neighborhood (`app/src/scene/voxelStreet.ts`, `livingWorld.ts`)** — Walk freely beyond the café door across limestone sidewalks, pink-parasol patios, zebra crosswalks, and a pocket park plaza with a tiered voxel fountain, swaying street trees, strolling neighbors, seated café guests, and solid `WorldCollider` geometry.
+
+### Cozy Barista Craft & Three Camera Perspectives
+- **Tactile Unhurried Workflow (`app/src/game/kitchenSim.ts`)** — Open `12 × 7` boutique bar with BFS click-to-move, smooth `WASD` steering, parabolic fruit tossing (`Q` / Right-Click) with live 3D trajectory preview, dual blenders, auto-rinse sink, and optional 3-minute **Kitchen Rush** mode inside Settings.
+- **Seamless 3-Mode Free Camera (`V`)** — Switch effortlessly between **360° Isometric Orbit**, **3rd-Person Chase**, and **1st-Person Barista View** (with handheld viewmodel), plus distraction-free **Photo Mode (`P`)**.
+- **456-Fruit 3D Turntable Atlas (`app/src/scene/fruitPreview.ts`)** — Browse all 75 botanical families and 456 cultivars via lightweight WebP thumbnails, spin any fruit in a live studio-lit 3D inspector, and stock any cultivar onto the 4 kitchen crates.
+
+### Shareable Creation Postcard Studio & Living Trophy Shelf
+- **Archival Postcards (`app/src/ui/creationCard.ts`)** — Export `900 × 1240` PNG postcards across 4 curated paper themes (*Archival Cream*, *Botanical Sage*, *Dusk Rose*, *Midnight Espresso*), complete with your custom title, signature, 5-axis flavor radar, and an embedded QR code + lossless URL recipe codec (`app/src/engine/qr.ts`, `app/src/simulation/engine.ts`).
+- **Window-Bar Trophy Gallery** — Every drink you serve is saved locally and displayed as a live 3D voxel cup lining the sunlit oak window counter.
+- **Procedural Lo-Fi Soundscape (`app/src/audio/synth.ts`)** — Zero-sample Web Audio foley (water rinse, knife chops, ice clinks, blender harmonics) paired with gentle Rhodes chords that filter softly as you step outdoors.
+
+---
+
+## Controls
 
 | Input | Action |
 | --- | --- |
-| `W A S D` / `↑ ↓ ← →` | Move chef around the kitchen |
-| `Shift` | Speed dash burst |
-| `Space` / Left-click station | Grab, place, pour base/cup, serve at pass (clicking a station auto-routes with BFS) |
-| `E` | Chop on board / Start or stop blender |
-| `Q` / Right-click | Parabolic throw held fruit across the aisle (lands straight into open blenders!) |
-| `456 水果` button | Open 456-Fruit 3D Turntable Inspector & customize the 4 kitchen crates |
+| `W A S D` / `↑ ↓ ← →` | Stroll around the café & street corner (camera-relative) |
+| Drag mouse / Scroll | 360° orbit & zoom camera |
+| `Space` / Click station | Grab, rinse, place, pour, or serve (auto-routes via BFS) |
+| `E` | Chop fruit / Start or stop blender |
+| Hold & release `Q` / Right-click | Aim parabolic arc & toss fruit into a counter or blender |
+| `Shift` | Quick dash |
+| `V` | Cycle camera (Isometric → 3rd Person → 1st Person) |
+| `P` | Toggle pure Photo Mode |
+| `Esc` | Open / close Settings |
 
 ---
 
-## Repository Layout · 仓库结构
-
-| Path | What's Inside | License |
-| --- | --- | --- |
-| [`app/`](app) | **COOL CORNER Web Platform** — TypeScript + Vite + Three.js 3D kitchen game, 3D fruit inspector, 17 Blender GLBs, 456 WebP thumbnails, and 15 unit tests | [MIT](app/LICENSE) |
-| [`fruit-atlas/`](fruit-atlas) | **Voxel Fruit Atlas** — 456 GLB models (`models/`), 456 workbench standees, 456 portrait cards, 76 family sheets, `catalog.json` & `CATALOG.md` | [CC BY 4.0](fruit-atlas/LICENSE) |
-| [`legacy/coldlab/`](legacy/coldlab) | Original standalone single-file HTML `coldlab` release and preserved commit history | See [Third-Party Notices](app/THIRD_PARTY_NOTICES.txt) |
-| [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) | Sparse-checkout CI that type-checks, runs unit tests, builds `app/`, bundles all 456 `fruit-atlas/models/*.glb` (~107 MB), and deploys to GitHub Pages | — |
+## Project Architecture
 
 ```text
-app/
-├── scripts/
-│   ├── prepare-atlas.mjs        # Builds catalog-index.json + 456 WebP thumbnails
-│   ├── build-blender-assets.py  # Generates all 17 COOL CORNER architectural & kitchen GLBs in Blender
-│   └── tripo-upgrade.mjs        # Optional Tripo CLI pipeline to upgrade hero props
-└── src/
-    ├── game/                    # Overcooked kitchen simulation (BFS, throw physics, blenders, orders) + tests
-    ├── scene/                   # KitchenScene (RoomEnvironment PBR + 17 GLBs) & FruitInspectorViewer (3D turntable)
-    ├── simulation/              # Pure TS multi-fruit color & flavor engine + URL codec + tests
-    ├── catalog/                 # 456-fruit search & lazy GLTFLoader with bounding-box normalization
-    ├── audio/                   # Procedural Web Audio foley synthesizer
-    └── main.ts                  # Editorial UI, title showcase, HUD, and 456-fruit 3D atlas modal
+.
+├── docs/
+│   └── logo-banner.svg          # Bespoke COOL Corner golden-hour brand banner
+├── app/                         # COOL Corner Web Application (All Rights Reserved · Non-Commercial)
+│   ├── public/logo-mark.svg     # Standalone Voxel Arch & Coupe brand emblem
+│   └── src/
+│       ├── scene/               # Voxel engine, architecture, street block, botanicals, living NPCs, HDR sunset camera
+│       ├── game/                # Cozy barista & rush simulation, BFS pathfinding, throw physics, solid WorldColliders
+│       ├── simulation/          # Pure TypeScript multi-fruit color, flavor & lossless URL recipe engine
+│       ├── ui/                  # 900×1240 Creation Postcard Studio & local trophy gallery
+│       ├── catalog/             # 456-fruit search index & lazy GLTFLoader normalization
+│       ├── audio/               # Procedural Web Audio foley & Lo-Fi Rhodes ambience
+│       └── main.ts              # Minimalist UI, Settings sheet, and input orchestration
+├── fruit-atlas/                 # 456 Voxel Fruit GLB models, thumbnails & botanical metadata
+└── .github/workflows/           # Automated type-check, unit test, build & GitHub Pages deployment
 ```
 
 ---
 
-## Quick Start · 本地开发
+## Local Development
 
 Requires **Node.js `>= 22.12.0`**:
 
 ```bash
 cd app
 npm install
-npm run dev     # Starts Vite dev server & streams ../fruit-atlas/models/*.glb on demand
+npm run dev      # Start local Vite dev server (streams ../fruit-atlas/models/*.glb on demand)
 ```
 
-Run checks, unit tests, and production build:
+Verify types, unit tests, and production bundle:
 
 ```bash
-npm run check   # TypeScript strict type-check
-npm test        # 15 Node native unit tests (kitchen sim, orders, flavor simulation, URL codec)
-npm run build   # Production bundle -> app/dist
-```
-
-Asset generation scripts:
-
-```bash
-npm run prepare:atlas   # Regenerate catalog-index.json & 456 WebP thumbnails from fruit-atlas/
-npm run blender:assets  # Rebuild all 17 COOL CORNER architectural & kitchen GLBs via local Blender
-npm run tripo:assets    # Optional: upgrade hero props using authenticated Tripo CLI
+npm run check    # TypeScript strict type-check
+npm test         # 16 unit tests (kitchen workflow, colliders, flavor simulation, URL codec)
+npm run build    # Production build -> app/dist
 ```
 
 ---
 
-## Using the 456 Free 3D Fruit Models · 单独复用开源水果模型
+## Copyright, Non-Commercial & Anti-Plagiarism Notice
 
-Every fruit in [`fruit-atlas/models/`](fruit-atlas/models) is a standalone colour-only glTF 2.0 binary (`.glb`, Y-up, 17–583 KB, median 153 KB) ready for Three.js, Godot 4, or Blender. See [`fruit-atlas/README.md`](fruit-atlas/README.md) and [`fruit-atlas/CATALOG.md`](fruit-atlas/CATALOG.md).
+> **Important — Please Read Before Cloning or Referencing This Repository**
 
-```js
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+**COOL Corner (Voxel Cold Workshop)** is published on GitHub for **open viewing, personal enjoyment, and non-commercial technical learning only**.
 
-new GLTFLoader().load('fruit-atlas/models/ST-01_florida_brilliance.glb', (gltf) => {
-  scene.add(gltf.scene);
-});
-```
+- **No Commercial Use**: Any commercial use, monetization, paid distribution, ad-supported hosting, client delivery, or commercial derivative of the **COOL Corner** application (`app/`), its 3D voxel architecture & street-corner design, visual direction, logo/brand identity, UI/UX, or Creation Postcard Studio is **strictly prohibited** without prior written authorization from the author.
+- **No Plagiarism, Reskinning, or Misrepresentation**: Copying, cloning, reskinning, rebranding, re-uploading, or presenting this project, its source code, scene composition, gameplay presentation, or visual design as your own original work (including in portfolios, academic submissions, competitions, game jams, or storefronts) is **strictly prohibited**.
+- **Attribution Required**: Screenshots, video showcases, and exported Creation Postcards shared for non-commercial purposes must retain clear credit to **COOL Corner by Furinaaa-Cancan**.
+
+### License Summary
+
+| Scope | Terms |
+| --- | --- |
+| **Game Application, Code, 3D Scenes, UI & Brand (`app/`, `docs/`)** | **All Rights Reserved — Source-Available, Non-Commercial Only** (see [`app/LICENSE`](app/LICENSE)). Strictly no plagiarism and no commercial use. |
+| **Botanical Fruit Dataset (`fruit-atlas/`)** | Originally curated as standalone voxel fruit references (see [`fruit-atlas/LICENSE`](fruit-atlas/LICENSE)). Any non-commercial reference must include full attribution and must never be plagiarized or claimed as original authorship. |
+
+For collaboration or licensing inquiries, please reach out via GitHub: [@Furinaaa-Cancan](https://github.com/Furinaaa-Cancan).
 
 ---
 
-## License · 开源协议
-
-- **Application Source Code (`app/`)**: **[MIT License](app/LICENSE)**
-- **3D Fruit Models, Renders & Catalog Data (`fruit-atlas/`)**: **[CC BY 4.0](fruit-atlas/LICENSE)** — free for commercial & non-commercial use with attribution:
-  > Voxel Fruit Atlas by Furinaaa-Cancan — https://github.com/Furinaaa-Cancan/voxel-cold-workshop — CC BY 4.0
-- Inspiration for the original cold-drink workbench: ICQR Magic Tree (<https://tree.icqr.com>). Independent implementation; no third-party code or assets are reused.
+<p align="center">
+  <sub>Crafted with care by <strong>Furinaaa-Cancan</strong> · Original concept & independent implementation.</sub>
+</p>
