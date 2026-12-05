@@ -162,6 +162,8 @@ export class KitchenScene {
   private camInitialized = false;
   private shakeIntensity = 0;
   private titleShowcase = false;
+  private titleParallaxX = 0;
+  private titleParallaxY = 0;
 
   constructor(host: HTMLElement, atlas: AtlasIndex) {
     this.host = host;
@@ -927,11 +929,14 @@ export class KitchenScene {
     let desiredFov = 35;
 
     if (this.titleShowcase) {
-      desiredFov = 35;
-      const yaw = Math.PI - 0.34 + Math.sin(nowSec * 0.25) * 0.42;
-      const dist = (this.width / Math.max(1, this.height) < 1.1 ? 26.5 : 23.0);
-      const pitch = 0.54;
-      desiredTarget.set(0.8, 0.8, 0.3);
+      // Steam-game cinematic low-angle street-corner hero framing (Rule of Thirds:
+      // COOL CORNER pavilion + pink parasols + trees sit gloriously in the right 2/3,
+      // leaving an airy sunlit left third for the sculptural title typography!)
+      desiredFov = 33;
+      const yaw = Math.PI - 0.56 + Math.sin(nowSec * 0.16) * 0.12 + this.titleParallaxX * 0.10;
+      const dist = this.width / Math.max(1, this.height) < 1.1 ? 24.5 : 20.6;
+      const pitch = 0.27 + Math.cos(nowSec * 0.13) * 0.025 + this.titleParallaxY * 0.05;
+      desiredTarget.set(-2.35, 1.75, 1.45);
       desiredPos.set(
         desiredTarget.x - Math.sin(yaw) * dist * Math.cos(pitch),
         desiredTarget.y + Math.sin(pitch) * dist,
@@ -1000,6 +1005,18 @@ export class KitchenScene {
 
   setTitleShowcase(on: boolean): void {
     this.titleShowcase = on;
+    // Show the complete planted skylight roof on the Steam title screen;
+    // smoothly open cutaway when gliding into isometric gameplay!
+    if (on) {
+      this.setFullRoof(true);
+    } else if (this.cameraMode === 'iso') {
+      this.setFullRoof(false);
+    }
+  }
+
+  setTitleParallax(nx: number, ny: number): void {
+    this.titleParallaxX = Math.max(-1, Math.min(1, nx));
+    this.titleParallaxY = Math.max(-1, Math.min(1, ny));
   }
 
   setCameraMode(mode: CameraMode, chefFacing?: number): void {

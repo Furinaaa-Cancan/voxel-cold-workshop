@@ -60,18 +60,54 @@
     </div>
   </footer>
 
-  <!-- MINIMAL TITLE OVERLAY OVER LIVE ORBITING 3D COOL CORNER -->
+  <!-- STEAM-GRADE FULL-BLEED TITLE SCREEN OVER LIVE 3D COOL CORNER -->
   <div id="title-overlay" class="title-overlay">
-    <div class="title-card">
-      <div class="title-badge">
-        <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span id="title-eyebrow">COOL CORNER</span>
+    <div class="title-stage">
+      <div class="title-header">
+        <div class="title-kicker">
+          <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span id="title-eyebrow">VOXEL EDITION · 456 BOTANICAL FRUITS</span>
+        </div>
+        <h1 class="game-logo" aria-label="COOL CORNER">
+          <span class="logo-line">COOL</span>
+          <span class="logo-line">CORNER<i class="logo-dot" aria-hidden="true"></i></span>
+        </h1>
+        <div class="logo-sub" id="title-heading">街角体素冷饮工坊</div>
       </div>
-      <h1 id="title-heading">体素冷饮工坊</h1>
-      <div class="title-actions">
-        <button id="start-free" class="pad-btn primary" type="button">进入漫游调饮</button>
-        <button id="start-rush" class="pad-btn" type="button">限时挑战</button>
-        <button id="start-atlas" class="pad-btn" type="button">456 图鉴</button>
+
+      <nav class="steam-menu" aria-label="Main Menu">
+        <button id="start-free" class="steam-item primary" type="button">
+          <span class="steam-arrow" aria-hidden="true">▸</span>
+          <span class="steam-label" id="lbl-start-free">进入街角 · 漫游调饮</span>
+          <kbd class="steam-key">ENTER</kbd>
+        </button>
+        <button id="start-atlas" class="steam-item" type="button">
+          <span class="steam-arrow" aria-hidden="true">▸</span>
+          <span class="steam-label" id="lbl-start-atlas">456 水果博物图鉴</span>
+        </button>
+        <button id="start-rush" class="steam-item" type="button">
+          <span class="steam-arrow" aria-hidden="true">▸</span>
+          <span class="steam-label" id="lbl-start-rush">限时营业挑战</span>
+        </button>
+        <button id="title-mood-btn" class="steam-item subtle" type="button">
+          <span class="steam-arrow" aria-hidden="true">▸</span>
+          <span class="steam-label" id="lbl-title-mood">切换黄昏光影</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="title-footer">
+      <div class="title-foot-left">
+        <span>v1.0 · CC BY 4.0</span>
+        <i class="foot-sep">·</i>
+        <button id="title-sound-btn" class="foot-link" type="button">音效 开</button>
+        <i class="foot-sep">·</i>
+        <button id="title-lang-btn" class="foot-link" type="button">EN</button>
+        <i class="foot-sep">·</i>
+        <a class="foot-link" href="https://github.com/Furinaaa-Cancan/voxel-cold-workshop" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+      <div class="title-foot-right">
+        <span id="title-clock" class="title-clock">DAYLIGHT · 15:20</span>
       </div>
     </div>
   </div>

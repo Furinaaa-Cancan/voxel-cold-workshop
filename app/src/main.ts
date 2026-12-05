@@ -91,6 +91,7 @@ async function boot(): Promise<void> {
   const scene = new KitchenScene(host, atlas);
   scene.buildRoom(game);
   scene.setTitleShowcase(onTitleScreen);
+  document.body.classList.toggle('on-title', onTitleScreen);
   if (sharedMix) {
     el('title-overlay').hidden = true;
   }
@@ -182,10 +183,18 @@ async function boot(): Promise<void> {
     el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
-    el('title-heading').textContent = zh() ? '体素冷饮工坊' : 'Voxel Cold Workshop';
-    el('start-free').textContent = zh() ? '进入漫游调饮' : 'Cozy Barista';
-    el('start-rush').textContent = zh() ? '限时挑战' : 'Kitchen Rush';
-    el('start-atlas').textContent = zh() ? '456 图鉴' : '3D Atlas';
+    el('title-heading').textContent = zh() ? '街角体素冷饮工坊' : 'VOXEL COLD WORKSHOP';
+    el('lbl-start-free').textContent = zh() ? '进入街角 · 漫游调饮' : 'Enter · Cozy Barista';
+    el('lbl-start-atlas').textContent = zh() ? '456 水果博物图鉴' : '456 Fruit 3D Atlas';
+    el('lbl-start-rush').textContent = zh() ? '限时营业挑战' : 'Kitchen Rush';
+    const isDay = scene.getMood() === 'day';
+    document.body.classList.toggle('mood-golden', !isDay);
+    el('lbl-title-mood').textContent = isDay
+      ? (zh() ? '切换光影 · 暖光黄昏' : 'Atmosphere · Golden Dusk')
+      : (zh() ? '切换光影 · 晴朗日景' : 'Atmosphere · Daylight');
+    el('title-sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Muted';
+    el('title-lang-btn').textContent = zh() ? 'EN' : '中文';
+    el('title-clock').textContent = isDay ? 'DAYLIGHT · 15:20' : 'GOLDEN DUSK · 18:45';
     el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
     el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
     el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';
@@ -473,10 +482,17 @@ async function boot(): Promise<void> {
 
   function enterGameFromTitle(nextMode: 'rush' | 'free'): void {
     unlockAudio();
+    synth.playServeChime();
     onTitleScreen = false;
-    el('title-overlay').hidden = true;
+    const overlay = el('title-overlay');
+    overlay.classList.add('leaving');
     scene.setTitleShowcase(false);
     restartGame(nextMode);
+    window.setTimeout(() => {
+      overlay.hidden = true;
+      overlay.classList.remove('leaving');
+      document.body.classList.remove('on-title');
+    }, 460);
   }
 
   function restartGame(nextMode: 'rush' | 'free'): void {
@@ -494,6 +510,13 @@ async function boot(): Promise<void> {
   const keys = new Set<string>();
   window.addEventListener('keydown', (e) => {
     if (document.activeElement?.tagName === 'INPUT') return;
+    if (onTitleScreen) {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        enterGameFromTitle('free');
+      }
+      return;
+    }
     if (!el('crates-modal').hidden) {
       if (e.code === 'Escape') el('crates-modal').hidden = true;
       return;
@@ -553,6 +576,12 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (onTitleScreen) {
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      scene.setTitleParallax(nx, ny);
+      return;
+    }
     if (dragging) {
       const dx = e.clientX - lastPtrX;
       const dy = e.clientY - lastPtrY;
@@ -736,6 +765,33 @@ async function boot(): Promise<void> {
   el('mood-btn').addEventListener('click', () => {
     scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
     applyLocale();
+  });
+
+  el('title-mood-btn').addEventListener('click', () => {
+    unlockAudio();
+    synth.playPlace();
+    scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
+    applyLocale();
+  });
+
+  el('title-sound-btn').addEventListener('click', () => {
+    soundOn = !soundOn;
+    synth.setEnabled(soundOn);
+    applyLocale();
+  });
+
+  el('title-lang-btn').addEventListener('click', () => {
+    locale = zh() ? 'en' : 'zh';
+    try {
+      window.localStorage?.setItem('vcw-lang', locale);
+    } catch {}
+    applyLocale();
+  });
+
+  document.querySelectorAll('.steam-item').forEach((btn) => {
+    btn.addEventListener('mouseenter', () => {
+      if (synth.isEnabled()) synth.playPickup();
+    });
   });
 
   el('crates-btn').addEventListener('click', () => {
