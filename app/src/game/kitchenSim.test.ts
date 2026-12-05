@@ -144,3 +144,32 @@ test('parabolic throw launches chopped fruit straight into an open blender acros
   assert.equal(blender.blender?.fruits.length, 1);
   assert.equal(blender.blender?.fruits[0].id, 'MG-01_tommy_atkins');
 });
+
+test('blender gives helpful hint on whole fruit and clears cleanly when overblended', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const blender = getTile(game, 0, 2)!;
+
+  // Trying to put unchopped whole fruit into blender emits CHOP_FIRST hint
+  game.chef.holding = { kind: 'whole_fruit', fruitId: 'AV-01_hass', rinsed: false, chopProgress: 0 };
+  interactPrimary(game, atlas, blender);
+  assert.ok(game.events.some((e) => e.type === 'hint' && e.label === 'CHOP_FIRST'));
+
+  // Overblended blender can be cleared with empty hands instead of getting jammed
+  game.chef.holding = null;
+  blender.blender!.fruits.push({ id: 'AV-01_hass', parts: 1 });
+  blender.blender!.overblended = true;
+  interactPrimary(game, atlas, blender);
+  assert.equal(blender.blender?.fruits.length, 0);
+  assert.equal(blender.blender?.overblended, false);
+});
+
+test('clicking a chopping board with whole fruit places and auto-chops to 100%', () => {
+  const game = createKitchenGame(atlas, 'free');
+  game.chef.holding = { kind: 'whole_fruit', fruitId: 'ST-01_florida_brilliance', rinsed: false, chopProgress: 0 };
+  commandChefToTile(game, 5, 3);
+  for (let i = 0; i < 120; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  const board = getTile(game, 5, 3)!;
+  assert.equal(board.item?.kind, 'chopped_fruit');
+});

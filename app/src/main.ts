@@ -415,6 +415,10 @@ async function boot(): Promise<void> {
 
   host.addEventListener('pointermove', (e) => {
     hoveredTile = scene.pickTileAt(e.clientX, e.clientY);
+    const isStation =
+      hoveredTile &&
+      game.tiles[hoveredTile.z * game.width + hoveredTile.x]?.kind !== 'floor';
+    scene.setHoveredTile(isStation ? hoveredTile : null);
   });
 
   host.addEventListener('pointerdown', (e) => {
@@ -563,6 +567,20 @@ async function boot(): Promise<void> {
           synth.playIceClink();
         } else if (ev.type === 'trash') {
           synth.playTrash();
+          if (ev.label === 'CLEARED') {
+            spawnWorldPop(ev.x, ev.z, zh() ? '已清空搅拌机' : 'CLEARED!');
+          }
+        } else if (ev.type === 'hint') {
+          synth.playPlace();
+          const msgMap: Record<string, [string, string]> = {
+            CHOP_FIRST: ['Chop fruit first!', '先去切案切块!'],
+            ADD_FRUIT_FIRST: ['Add chopped fruit!', '先放切好的果块!'],
+            BLEND_FIRST: ['Blend first (E)!', '先按 E 搅打!'],
+            BLENDER_FULL: ['Blender full (max 3)!', '最多混搭 3 种水果!'],
+            CLEAR_BLENDER: ['Empty overblended jar!', '先清空过打的搅拌机!'],
+          };
+          const pair = msgMap[ev.label ?? ''];
+          if (pair) spawnWorldPop(ev.x, ev.z, zh() ? pair[1] : pair[0], true);
         } else if (ev.type === 'serve_ok') {
           synth.playComboServe(ev.combo ?? 1);
           spawnWorldPop(ev.x, ev.z, ev.label ?? '+100');

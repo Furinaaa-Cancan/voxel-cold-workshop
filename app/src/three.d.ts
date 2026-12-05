@@ -26,9 +26,15 @@ declare module 'three' {
   export class Ray {
     intersectPlane(plane: Plane, target: Vector3): Vector3 | null;
   }
+  export interface Intersection {
+    object: Object3D;
+    distance: number;
+    point: Vector3;
+  }
   export class Raycaster {
     ray: Ray;
     setFromCamera(coords: Vector2, camera: Camera): void;
+    intersectObjects(objects: Object3D[], recursive?: boolean): Intersection[];
   }
   export class Color {
     constructor(value?: string | number | Color);

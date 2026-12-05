@@ -371,6 +371,63 @@ def build_all():
     add_sphere("HatTop", 0.19, (0, 0, 1.54), p["white"], scale=(1.1, 1.1, 0.85), segs=18, rings=12)
     export_glb("chef_body.glb")
 
+    # 12. Vintage Pastel Street Bicycle (COOL CORNER Street Detail!)
+    reset_scene()
+    p = palette()
+    # Two thin rubber tires + chrome rims
+    for wx in (-0.48, 0.48):
+        add_cyl(f"Tire_{wx}", 0.30, 0.055, (wx, 0, 0.30), p["charcoal"], verts=24, bevel=0.015, rot=(math.pi / 2, 0, 0))
+        add_cyl(f"Rim_{wx}", 0.23, 0.065, (wx, 0, 0.30), p["plaster"], verts=20, bevel=0.008, rot=(math.pi / 2, 0, 0))
+        add_cyl(f"Hub_{wx}", 0.05, 0.09, (wx, 0, 0.30), p["steel"], verts=12, bevel=0.004, rot=(math.pi / 2, 0, 0))
+    # Sage-pastel tubular frame
+    add_tube_curve("FrameMain", [(-0.48, 0, 0.30), (-0.08, 0, 0.34), (0.34, 0, 0.68), (-0.16, 0, 0.66), (-0.48, 0, 0.30)], 0.022, p["sage"])
+    add_tube_curve("Fork", [(0.48, 0, 0.30), (0.34, 0, 0.68), (0.30, 0, 0.88)], 0.022, p["sage"])
+    add_tube_curve("Handlebar", [(0.26, -0.24, 0.90), (0.30, 0, 0.88), (0.26, 0.24, 0.90)], 0.018, p["steel"])
+    # Leather saddle + wicker front basket with cute flowers!
+    add_box("Saddle", (0.22, 0.12, 0.06), (-0.18, 0, 0.78), p["walnut"], bevel=0.02, segs=3)
+    add_box("Basket", (0.22, 0.28, 0.20), (0.46, 0, 0.76), p["oak"], bevel=0.015)
+    add_sphere("Flower1", 0.06, (0.46, -0.05, 0.88), p["blush"], segs=12, rings=8)
+    add_sphere("Flower2", 0.055, (0.48, 0.06, 0.89), p["plaster"], segs=12, rings=8)
+    export_glb("vintage_bicycle.glb")
+
+    # 13. Sidewalk A-Frame Wooden Menu Stand
+    reset_scene()
+    p = palette()
+    add_box("BoardF", (0.52, 0.04, 0.78), (0, -0.14, 0.38), p["oak"], bevel=0.012, rot=(0.24, 0, 0))
+    add_box("BoardB", (0.52, 0.04, 0.78), (0, 0.14, 0.38), p["oak"], bevel=0.012, rot=(-0.24, 0, 0))
+    add_box("ChalkF", (0.42, 0.02, 0.56), (0, -0.165, 0.41), p["charcoal"], bevel=0.005, rot=(0.24, 0, 0))
+    add_box("ChalkHeader", (0.30, 0.025, 0.06), (0, -0.18, 0.56), p["blush"], bevel=0.004, rot=(0.24, 0, 0))
+    export_glb("sidewalk_sign.glb")
+
+    # 14. Street Corner Warm Globe Lamp Post
+    reset_scene()
+    p = palette()
+    add_cyl("LampPlinth", 0.16, 0.32, (0, 0, 0.16), p["charcoal"], verts=16, bevel=0.02, r_top=0.11)
+    add_cyl("LampPole", 0.048, 3.1, (0, 0, 1.72), p["charcoal"], verts=16, bevel=0.006)
+    add_cyl("LampCollar", 0.10, 0.08, (0, 0, 3.24), p["brass"], verts=18, bevel=0.01)
+    add_sphere("LampGlobe", 0.24, (0, 0, 3.48), p["bulb"], segs=20, rings=14)
+    add_cyl("LampCap", 0.14, 0.06, (0, 0, 3.70), p["charcoal"], verts=16, bevel=0.01, r_top=0.04)
+    export_glb("street_lamp.glb")
+
+    # 15. Sculpted Ceramic Indoor Monstera / Botanical Pot
+    reset_scene()
+    p = palette()
+    add_cyl("CeramPot", 0.22, 0.42, (0, 0, 0.21), p["ceramic"], verts=20, bevel=0.025, r_top=0.27)
+    add_cyl("PotRim", 0.28, 0.05, (0, 0, 0.41), p["blush_soft"], verts=20, bevel=0.01)
+    add_cyl("PotSoil", 0.24, 0.06, (0, 0, 0.39), p["walnut"], verts=16, bevel=0.006)
+    leaves = [
+        (0.0, 0.0, 0.85, (0.28, 0.24, 0.06), (0.3, 0.1, 0), p["leaf1"]),
+        (-0.24, 0.18, 0.72, (0.26, 0.22, 0.05), (0.45, -0.4, 0.6), p["leaf2"]),
+        (0.24, -0.16, 0.75, (0.27, 0.22, 0.05), (-0.4, 0.45, -0.5), p["leaf3"]),
+        (-0.18, -0.22, 0.66, (0.24, 0.20, 0.05), (-0.5, -0.3, 0.9), p["leaf1"]),
+        (0.20, 0.22, 0.68, (0.25, 0.21, 0.05), (0.5, 0.35, -0.8), p["leaf2"]),
+    ]
+    for i, (lx, ly, lz, sc, rot, mat) in enumerate(leaves):
+        add_tube_curve(f"Stem{i}", [(0, 0, 0.40), (lx * 0.5, ly * 0.5, lz * 0.75), (lx, ly, lz)], 0.015, p["leaf3"])
+        lf = add_sphere(f"Monstera{i}", 1.0, (lx, ly, lz), mat, scale=sc, segs=14, rings=10)
+        lf.rotation_euler = rot
+    export_glb("potted_monstera.glb")
+
 
 if __name__ == "__main__":
     build_all()

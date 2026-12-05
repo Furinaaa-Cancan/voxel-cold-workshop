@@ -284,7 +284,9 @@ export class KitchenScene {
   private lastChefHoldSig = '';
 
   private highlightGroup: THREE.Group;
+  private hoverGroup: THREE.Group;
   private waypointRing: THREE.Mesh;
+  private stationHitboxes: THREE.Mesh[] = [];
   private crateAnchors: THREE.Group[] = [];
   private crateLoadedIds: string[] = ['', '', '', ''];
   private tileItemAnchors = new Map<string, { group: THREE.Group; sig: string }>();
@@ -374,10 +376,15 @@ export class KitchenScene {
     this.chefHoldAnchor = chefBuilt.holdAnchor;
     this.scene.add(this.chefGroup);
 
-    // Crisp 4-corner architectural targeting bracket (no ugly filled green slab!)
+    // Crisp 4-corner architectural targeting bracket (facing tile)
     this.highlightGroup = this.buildCornerBracket('#e89993');
     this.highlightGroup.visible = false;
     this.scene.add(this.highlightGroup);
+
+    // Subtle soft sage hover bracket when moving mouse over any 3D station
+    this.hoverGroup = this.buildCornerBracket('#7fa368');
+    this.hoverGroup.visible = false;
+    this.scene.add(this.hoverGroup);
 
     // Subtle click-to-move waypoint ring
     const wpMat = new THREE.MeshBasicMaterial({ color: '#e89993', transparent: true, opacity: 0.55 });
@@ -432,6 +439,19 @@ export class KitchenScene {
       const station = new THREE.Group();
       station.position.set(wx, 0, wz);
       this.scene.add(station);
+
+      // Exact 3D raycast hitbox (y = 0..1.85) so clicking a tall blender jar,
+      // fruit crate, or dispenser NEVER shifts one tile north!
+      const hitH = tile.kind === 'blender' || tile.kind === 'dispenser' || tile.kind === 'crate' || tile.kind === 'sink' ? 1.85 : 1.25;
+      const hitMesh = new THREE.Mesh(
+        BOX_GEO,
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+      );
+      hitMesh.scale.set(0.98, hitH, 0.98);
+      hitMesh.position.set(wx, hitH / 2, wz);
+      hitMesh.userData = { gx: tile.x, gz: tile.z };
+      this.scene.add(hitMesh);
+      this.stationHitboxes.push(hitMesh);
 
       if (tile.kind === 'crate' && tile.crateSlot !== undefined) {
         this.buildCrate(station, tile.crateSlot);
@@ -576,9 +596,26 @@ export class KitchenScene {
     this.buildStreetTree(env, 7.8, -4.5, 1.05);
     this.buildStreetTree(env, -7.8, 4.4, 0.92);
 
-    // Cream architectural planter boxes with fresh herbs & greenery along sidewalk
+    // Cream architectural planter boxes + Blender street furniture (bicycle, A-frame sign, lamps, monstera!)
     this.buildPlanterBox(env, -2.5, 4.95, 2.4);
     this.buildPlanterBox(env, 6.45, -3.4, 1.4);
+
+    // Vintage street bicycle parked along the corner glass terrace
+    attachBlenderProp(env, 'vintage_bicycle.glb', { x: -4.8, y: -0.13, z: 5.05, rotY: 0.22, scale: 1.15 });
+    // Wooden sidewalk A-frame chalkboard menu near the outdoor pass
+    attachBlenderProp(env, 'sidewalk_sign.glb', { x: 4.9, y: -0.13, z: 5.0, rotY: -0.38, scale: 1.1 });
+    // Corner street lampposts (with warm glow points for Golden Dusk!)
+    for (const [lx, lz] of [[-6.5, 5.4], [6.8, 5.4]] as Array<[number, number]>) {
+      attachBlenderProp(env, 'street_lamp.glb', { x: lx, y: -0.13, z: lz, scale: 1.0 });
+      const pt = new THREE.PointLight('#ffdca0', 0.25, 9, 1.6);
+      pt.position.set(lx, 3.3, lz);
+      env.add(pt);
+      this.warmLights.push(pt);
+    }
+    // Sculpted ceramic potted monstera plants framing the doorway & cafe corners
+    attachBlenderProp(env, 'potted_monstera.glb', { x: -4.75, y: 0.0, z: -3.25, scale: 1.05 });
+    attachBlenderProp(env, 'potted_monstera.glb', { x: 5.85, y: -0.13, z: 3.9, scale: 1.15 });
+    attachBlenderProp(env, 'potted_monstera.glb', { x: 0.4, y: -0.13, z: 5.0, scale: 0.95 });
 
     // Soft woven interior floor mat near central chopping island
     env.add(makeBox(3.4, 0.02, 1.4, '#efe4d4', { x: 0, y: 0.01, z: 1.0, castShadow: false }));
@@ -1265,6 +1302,16 @@ export class KitchenScene {
     this.renderer.render(this.scene, this.camera);
   }
 
+  setHoveredTile(tile: { x: number; z: number } | null): void {
+    if (!tile) {
+      this.hoverGroup.visible = false;
+      return;
+    }
+    const [hx, hz] = gridToWorld(tile.x + 0.5, tile.z + 0.5);
+    this.hoverGroup.position.set(hx, 0.94, hz);
+    this.hoverGroup.visible = true;
+  }
+
   pickTileAt(clientX: number, clientY: number): { x: number; z: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -1272,8 +1319,20 @@ export class KitchenScene {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(ndc, this.camera);
+
+    // 1. First raycast against actual 3D station hitboxes (blenders, crates, dispensers, boards)
+    const hits = this.raycaster.intersectObjects(this.stationHitboxes, false);
+    if (hits.length > 0) {
+      const ud = hits[0].object.userData as { gx?: number; gz?: number };
+      if (typeof ud.gx === 'number' && typeof ud.gz === 'number') {
+        return { x: ud.gx, z: ud.gz };
+      }
+    }
+
+    // 2. Fallback to floor plane (y = 0) so clicking walkable floor routes there
+    const floorY0 = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.floorPlane, hit)) return null;
+    if (!this.raycaster.ray.intersectPlane(floorY0, hit)) return null;
     const gx = Math.floor(hit.x + GRID_W / 2);
     const gz = Math.floor(hit.z + GRID_H / 2);
     if (gx < 0 || gz < 0 || gx >= GRID_W || gz >= GRID_H) return null;

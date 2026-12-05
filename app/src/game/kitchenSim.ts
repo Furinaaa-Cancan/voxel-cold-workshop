@@ -105,7 +105,8 @@ export interface KitchenEvent {
     | 'serve_miss'
     | 'order_expired'
     | 'trash'
-    | 'dash';
+    | 'dash'
+    | 'hint';
   x: number;
   z: number;
   color?: string;
@@ -127,6 +128,7 @@ export interface ChefState {
   walkCycle: number;
   actionBounce: number;
   choppingTileKey: string | null;
+  autoChopTile: { x: number; z: number } | null;
   path: Array<{ x: number; z: number }>;
   interactGoal: { x: number; z: number } | null;
 }
@@ -259,6 +261,7 @@ export function createKitchenGame(
       walkCycle: 0,
       actionBounce: 0,
       choppingTileKey: null,
+      autoChopTile: null,
       path: [],
       interactGoal: null,
     },
@@ -381,13 +384,42 @@ export function commandChefToTile(state: KitchenGameState, gx: number, gz: numbe
 
 export function getFacingTile(state: KitchenGameState): KitchenTile | null {
   const { x, z, facing } = state.chef;
-  for (const dist of [0.82, 1.15]) {
-    const tx = Math.floor(x + Math.sin(facing) * dist);
-    const tz = Math.floor(z + Math.cos(facing) * dist);
+  const dirX = Math.sin(facing);
+  const dirZ = Math.cos(facing);
+
+  // 1. Direct ray directly ahead
+  for (const dist of [0.78, 1.08]) {
+    const tx = Math.floor(x + dirX * dist);
+    const tz = Math.floor(z + dirZ * dist);
     const t = getTile(state, tx, tz);
     if (t && t.kind !== 'floor') return t;
   }
-  return null;
+
+  // 2. Magnetic Overcooked cone fallback: nearest non-floor station within 1.2 tiles in front 120° arc
+  let best: KitchenTile | null = null;
+  let bestScore = -Infinity;
+  const cx = Math.floor(x);
+  const cz = Math.floor(z);
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = getTile(state, cx + dx, cz + dz);
+      if (!t || t.kind === 'floor') continue;
+      const vx = t.x + 0.5 - x;
+      const vz = t.z + 0.5 - z;
+      const d = Math.hypot(vx, vz);
+      if (d > 1.28 || d < 0.01) continue;
+      const dot = (vx * dirX + vz * dirZ) / d;
+      if (dot < 0.25) continue;
+      // Prefer functional appliances slightly over plain empty counters when at a corner
+      const funcBonus = t.kind === 'counter' ? 0 : 0.15;
+      const score = dot - d * 0.45 + funcBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+  }
+  return best;
 }
 
 function isWalkable(state: KitchenGameState, wx: number, wz: number): boolean {
@@ -546,21 +578,49 @@ export function interactPrimary(state: KitchenGameState, atlas: AtlasIndex, expl
   if (tile.kind === 'blender' && tile.blender) {
     const b = tile.blender;
 
-    if (holding && holding.kind === 'chopped_fruit' && !b.running && b.blendProgress === 0) {
+    // Clear feedback if player tries to put an unchopped whole fruit straight into the blender
+    if (holding && holding.kind === 'whole_fruit') {
+      state.events.push({
+        type: 'hint',
+        x: tile.x + 0.5,
+        z: tile.z + 0.5,
+        label: 'CHOP_FIRST',
+      });
+      return;
+    }
+
+    // Add chopped fruit (allowed before blending finishes, up to 3 fruits!)
+    if (holding && holding.kind === 'chopped_fruit') {
+      if (b.running) {
+        b.running = false;
+      }
+      if (b.overblended) {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'CLEAR_BLENDER' });
+        return;
+      }
       if (b.fruits.length < 3) {
         const existing = b.fruits.find((f) => f.id === holding.fruitId);
         if (existing) existing.parts = Math.min(3, existing.parts + 1);
         else b.fruits.push({ id: holding.fruitId, parts: 1 });
         if (holding.rinsed) b.rinsedCount += 1;
+        // Adding fresh fruit resets progress slightly so it gets mixed cleanly
+        if (b.blendProgress > 15) b.blendProgress = Math.max(0, b.blendProgress - 25);
         chef.holding = null;
         chef.actionBounce = 1;
         tile.popTimer = 1;
         state.events.push({ type: 'place', x: tile.x + 0.5, z: tile.z + 0.5 });
+      } else {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'BLENDER_FULL' });
       }
       return;
     }
 
-    if (holding && holding.kind === 'base_pitcher' && !b.running) {
+    // Pour base pitcher into blender (allowed anytime unless overblended!)
+    if (holding && holding.kind === 'base_pitcher') {
+      if (b.overblended) {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'CLEAR_BLENDER' });
+        return;
+      }
       b.base = holding.baseId;
       chef.holding = null;
       chef.actionBounce = 1;
@@ -574,7 +634,16 @@ export function interactPrimary(state: KitchenGameState, atlas: AtlasIndex, expl
       return;
     }
 
-    if (holding && holding.kind === 'cup_empty' && b.fruits.length > 0 && b.blendProgress >= 15) {
+    // Pour blended smoothie into an empty cup!
+    if (holding && holding.kind === 'cup_empty') {
+      if (b.fruits.length === 0) {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'ADD_FRUIT_FIRST' });
+        return;
+      }
+      if (b.blendProgress < 15) {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'BLEND_FIRST' });
+        return;
+      }
       b.running = false;
       const mixCfg = buildBlenderMixConfig(b);
       const sim = simulateMix(atlas, mixCfg);
@@ -598,8 +667,20 @@ export function interactPrimary(state: KitchenGameState, atlas: AtlasIndex, expl
       return;
     }
 
-    if (!holding && b.fruits.length > 0) {
-      toggleBlender(state, tile);
+    // Empty hands on blender:
+    if (!holding) {
+      if (b.overblended) {
+        // Instantly dump & clean ruined overblended jar so blender never jams!
+        tile.blender = emptyBlender();
+        tile.popTimer = 1;
+        state.events.push({ type: 'trash', x: tile.x + 0.5, z: tile.z + 0.5, label: 'CLEARED' });
+        return;
+      }
+      if (b.fruits.length > 0) {
+        toggleBlender(state, tile);
+      } else {
+        state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'ADD_FRUIT_FIRST' });
+      }
       return;
     }
     return;
@@ -691,8 +772,16 @@ export function interactAction(state: KitchenGameState, atlas: AtlasIndex, expli
     return;
   }
 
-  if (tile.kind === 'blender' && tile.blender && tile.blender.fruits.length > 0) {
-    toggleBlender(state, tile);
+  if (tile.kind === 'blender' && tile.blender) {
+    if (tile.blender.overblended) {
+      tile.blender = emptyBlender();
+      tile.popTimer = 1;
+      state.events.push({ type: 'trash', x: tile.x + 0.5, z: tile.z + 0.5, label: 'CLEARED' });
+    } else if (tile.blender.fruits.length > 0) {
+      toggleBlender(state, tile);
+    } else {
+      state.events.push({ type: 'hint', x: tile.x + 0.5, z: tile.z + 0.5, label: 'ADD_FRUIT_FIRST' });
+    }
   }
 }
 
@@ -817,13 +906,15 @@ export function stepKitchen(
 
   if (chef.actionBounce > 0) chef.actionBounce = Math.max(0, chef.actionBounce - clampedDt * 5);
 
-  // 1. Movement (Keyboard overrides BFS path)
+  // 1. Movement (Keyboard overrides BFS path & autoChop)
   let mx = input.moveX;
   let mz = input.moveZ;
   if (Math.abs(mx) > 0.05 || Math.abs(mz) > 0.05) {
     chef.path = [];
     chef.interactGoal = null;
+    chef.autoChopTile = null;
   } else if (chef.path.length > 0) {
+    chef.autoChopTile = null;
     const nextPt = chef.path[0];
     const dx = nextPt.x - chef.x;
     const dz = nextPt.z - chef.z;
@@ -840,13 +931,17 @@ export function stepKitchen(
     const tile = getTile(state, goal.x, goal.z);
     if (tile) {
       chef.facing = Math.atan2(goal.x + 0.5 - chef.x, goal.z + 0.5 - chef.z);
-      if (tile.kind === 'chop' && !chef.holding && tile.item?.kind === 'whole_fruit') {
-        interactAction(state, atlas, tile);
+      if (tile.kind === 'chop' && chef.holding?.kind === 'whole_fruit' && !tile.item) {
+        // Click-to-chop convenience: place whole fruit AND immediately start auto-chopping!
+        interactPrimary(state, atlas, tile);
+        chef.autoChopTile = { x: tile.x, z: tile.z };
+      } else if (tile.kind === 'chop' && !chef.holding && tile.item?.kind === 'whole_fruit') {
+        chef.autoChopTile = { x: tile.x, z: tile.z };
       } else if (
         tile.kind === 'blender' &&
         !chef.holding &&
         tile.blender &&
-        tile.blender.fruits.length > 0
+        (tile.blender.fruits.length > 0 || tile.blender.overblended)
       ) {
         interactAction(state, atlas, tile);
       } else {
@@ -883,48 +978,51 @@ export function stepKitchen(
     chef.vz = 0;
   }
 
-  // 2. Continuous hold-to-chop
-  if (input.holdingChop) {
-    const facing = getFacingTile(state);
-    if (facing && facing.kind === 'chop' && facing.item?.kind === 'whole_fruit') {
-      const whole = facing.item;
-      const prev = Math.floor(whole.chopProgress / 34);
-      whole.chopProgress = Math.min(100, whole.chopProgress + clampedDt * 92);
-      const next = Math.floor(whole.chopProgress / 34);
-      chef.choppingTileKey = `${facing.x},${facing.z}`;
-      if (next > prev) {
-        const fruit = atlas.fruits.find((f) => f.id === whole.fruitId);
-        facing.popTimer = 0.7;
-        state.events.push({
-          type: 'chop',
-          x: facing.x + 0.5,
-          z: facing.z + 0.5,
-          color: fruit?.flesh[0] ?? '#e8a87c',
-          shake: 0.07,
-        });
-      }
-      if (whole.chopProgress >= 100) {
-        const fruit = atlas.fruits.find((f) => f.id === whole.fruitId);
-        facing.item = {
-          kind: 'chopped_fruit',
-          fruitId: whole.fruitId,
-          rinsed: whole.rinsed,
-        };
-        facing.popTimer = 1;
-        chef.choppingTileKey = null;
-        state.events.push({
-          type: 'chop_done',
-          x: facing.x + 0.5,
-          z: facing.z + 0.5,
-          color: fruit?.flesh[0] ?? '#e8a87c',
-          shake: 0.14,
-        });
-      }
-    } else {
+  // 2. Continuous hold-to-chop (E key OR click-to-chop autopilot)
+  const chopTile = input.holdingChop
+    ? getFacingTile(state)
+    : chef.autoChopTile
+      ? getTile(state, chef.autoChopTile.x, chef.autoChopTile.z)
+      : null;
+
+  if (chopTile && chopTile.kind === 'chop' && chopTile.item?.kind === 'whole_fruit') {
+    const whole = chopTile.item;
+    const prev = Math.floor(whole.chopProgress / 34);
+    whole.chopProgress = Math.min(100, whole.chopProgress + clampedDt * 92);
+    const next = Math.floor(whole.chopProgress / 34);
+    chef.choppingTileKey = `${chopTile.x},${chopTile.z}`;
+    if (next > prev) {
+      const fruit = atlas.fruits.find((f) => f.id === whole.fruitId);
+      chopTile.popTimer = 0.7;
+      state.events.push({
+        type: 'chop',
+        x: chopTile.x + 0.5,
+        z: chopTile.z + 0.5,
+        color: fruit?.flesh[0] ?? '#e8a87c',
+        shake: 0.07,
+      });
+    }
+    if (whole.chopProgress >= 100) {
+      const fruit = atlas.fruits.find((f) => f.id === whole.fruitId);
+      chopTile.item = {
+        kind: 'chopped_fruit',
+        fruitId: whole.fruitId,
+        rinsed: whole.rinsed,
+      };
+      chopTile.popTimer = 1;
       chef.choppingTileKey = null;
+      chef.autoChopTile = null;
+      state.events.push({
+        type: 'chop_done',
+        x: chopTile.x + 0.5,
+        z: chopTile.z + 0.5,
+        color: fruit?.flesh[0] ?? '#e8a87c',
+        shake: 0.14,
+      });
     }
   } else {
     chef.choppingTileKey = null;
+    chef.autoChopTile = null;
   }
 
   // 3. Flying Thrown Projectiles!
