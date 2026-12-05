@@ -157,20 +157,20 @@ export async function renderCreationPostcard(
   const dateStr = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`;
   const noStr = `NO.${String(opts.creationNo).padStart(3, '0')}`;
 
-  ctx.fillStyle = '#364f3e';
+  ctx.fillStyle = '#25362c';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 22px Georgia, "Songti SC", serif';
-  ctx.fillText('COOL CORNER', 56, 68);
+  ctx.font = '700 24px "Fraunces", "Noto Serif SC", Georgia, serif';
+  ctx.fillText('COOL Corner', 56, 68);
 
   ctx.fillStyle = '#8b9687';
-  ctx.font = '600 15px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText(zh ? '体素冷饮工坊 · 456 水果手作典藏' : 'VOXEL COLD WORKSHOP · 456 FRUITS', 238, 69);
+  ctx.font = '500 13px "Silkscreen", ui-monospace, monospace';
+  ctx.fillText(zh ? 'VOXEL COLD WORKSHOP' : 'VOXEL COLD WORKSHOP', 246, 69);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#6c796e';
-  ctx.font = '600 16px ui-monospace, SFMono-Regular, monospace';
-  ctx.fillText(`${noStr}  ·  ${dateStr}`, W - 56, 68);
+  ctx.font = '400 14px "Silkscreen", ui-monospace, monospace';
+  ctx.fillText(`${noStr} · ${dateStr}`, W - 56, 68);
 
   // 3. Live 3D COOL CORNER Snapshot Photo Frame
   const photoX = 56;
@@ -220,7 +220,7 @@ export async function renderCreationPostcard(
   const title = opts.customTitle.trim() || (zh ? opts.sim.titleZh : opts.sim.titleEn);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#25352b';
-  ctx.font = '600 36px Georgia, "Songti SC", "Noto Serif SC", serif';
+  ctx.font = '700 36px "Fraunces", "Noto Serif SC", "Songti SC", serif';
   ctx.fillText(title, photoX, titleY, photoW);
 
   const baseInfo = BASE_LIQUIDS[opts.config.base];
@@ -228,12 +228,12 @@ export async function renderCreationPostcard(
     ? `${baseInfo.zh}基底 · ${opts.sim.texture.zh} · 冰感 ${opts.config.ice}%`
     : `${baseInfo.en} Base · ${opts.sim.texture.en} · Ice ${opts.config.ice}%`;
   ctx.fillStyle = '#738275';
-  ctx.font = '500 19px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.font = '500 18px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
   ctx.fillText(metaLine, photoX, titleY + 38);
 
   const note = zh ? opts.sim.tastingNoteZh : opts.sim.tastingNoteEn;
   ctx.fillStyle = '#48584d';
-  ctx.font = '400 18px Georgia, "Songti SC", serif';
+  ctx.font = '500 18px "Noto Serif SC", "Songti SC", Georgia, serif';
   // Simple 2-line word wrap
   const maxChars = zh ? 36 : 68;
   const line1 = note.slice(0, maxChars);

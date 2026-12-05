@@ -9,8 +9,10 @@
   --line: #e2dcd0;
   --warn: #d46252;
   --gold: #cf9c46;
-  --font: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', Arial, sans-serif;
-  --serif: 'Songti SC', 'STSong', Georgia, serif;
+  --font: 'Plus Jakarta Sans', 'Noto Sans SC', 'PingFang SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
+  --display: 'Fraunces', 'Noto Serif SC', Georgia, serif;
+  --pixel: 'Silkscreen', ui-monospace, SFMono-Regular, monospace;
 }
 
 * {
@@ -224,8 +226,11 @@ button {
 }
 
 .brand-pill strong {
-  font-size: 12.5px;
-  letter-spacing: 1.4px;
+  font-family: var(--display);
+  font-variation-settings: 'SOFT' 100, 'opsz' 36;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
 }
 
 .brand-symbol {
@@ -467,11 +472,12 @@ button {
 }
 
 .pad-btn kbd {
-  font: 8.5px Arial, sans-serif;
+  font-family: var(--pixel);
+  font-size: 8px;
   padding: 2px 5px;
   border-radius: 2px;
   border: 1px solid currentColor;
-  opacity: 0.6;
+  opacity: 0.65;
 }
 
 /* 456-FRUIT CRATES MODAL */
@@ -509,15 +515,17 @@ button {
 }
 
 .eyebrow {
-  font: 8px Arial, sans-serif;
-  letter-spacing: 2px;
+  font-family: var(--pixel);
+  font-size: 8.5px;
+  letter-spacing: 1.2px;
   color: var(--muted);
 }
 
 .modal-head h2, .shift-sheet h2 {
-  font-family: var(--serif);
-  font-size: 20px;
-  font-weight: 500;
+  font-family: var(--display);
+  font-variation-settings: 'SOFT' 100, 'opsz' 48;
+  font-size: 21px;
+  font-weight: 700;
   margin: 4px 0 0;
 }
 
@@ -784,32 +792,48 @@ body.mood-golden .title-overlay {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 600 10px -apple-system, BlinkMacSystemFont, sans-serif;
-  letter-spacing: 2.6px;
-  color: #6a796e;
-  margin-bottom: 14px;
+  font-family: var(--pixel);
+  font-size: 9.5px;
+  letter-spacing: 1.4px;
+  color: #5f7265;
+  margin-bottom: 16px;
 }
 
 body.mood-golden .title-kicker {
-  color: rgba(247, 234, 218, 0.78);
+  color: rgba(249, 232, 212, 0.82);
 }
 
 .game-logo {
   margin: 0;
   display: flex;
   flex-direction: column;
-  font-family: Georgia, 'Songti SC', 'Times New Roman', serif;
-  font-size: clamp(44px, 5.6vw, 72px);
+  font-family: var(--display);
+  font-variation-settings: 'SOFT' 100, 'WONK' 1, 'opsz' 72;
+  font-size: clamp(50px, 6.4vw, 82px);
+  line-height: 0.90;
+  color: #21352a;
+  text-shadow:
+    3px 3px 0 rgba(244, 186, 168, 0.82),
+    6px 6px 0 rgba(35, 53, 42, 0.12);
+}
+
+.logo-top {
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.logo-bot {
   font-weight: 700;
-  line-height: 0.94;
-  letter-spacing: 0.04em;
-  color: #25362c;
-  text-shadow: 0 2px 24px rgba(255, 250, 240, 0.85);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  margin-top: 2px;
 }
 
 body.mood-golden .game-logo {
-  color: #fff6e9;
-  text-shadow: 0 6px 28px rgba(24, 16, 12, 0.45);
+  color: #fff8ee;
+  text-shadow:
+    3px 3px 0 rgba(226, 134, 122, 0.85),
+    7px 8px 22px rgba(20, 12, 10, 0.52);
 }
 
 .logo-line {
@@ -819,35 +843,36 @@ body.mood-golden .game-logo {
 
 .logo-dot {
   display: inline-block;
-  width: 0.22em;
-  height: 0.22em;
-  margin-left: 0.1em;
+  width: 0.21em;
+  height: 0.21em;
+  margin-left: 0.12em;
   border-radius: 3px;
-  background: #eb9e97;
-  box-shadow: 0 2px 10px rgba(235, 158, 151, 0.55);
+  background: linear-gradient(135deg, #f6bfb6 0%, #e48e87 100%);
+  box-shadow: 2px 2px 0 rgba(33, 53, 42, 0.22);
 }
 
 .logo-sub {
-  margin-top: 14px;
+  margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid rgba(54, 79, 62, 0.22);
   display: inline-block;
   font-family: var(--serif);
-  font-size: 13px;
-  letter-spacing: 0.42em;
-  color: #54665a;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.44em;
+  color: #4b5f52;
 }
 
 body.mood-golden .logo-sub {
-  border-top-color: rgba(255, 240, 222, 0.26);
-  color: rgba(252, 236, 218, 0.84);
+  border-top-color: rgba(255, 240, 222, 0.28);
+  color: rgba(255, 240, 222, 0.88);
 }
 
 .steam-menu {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 5px;
 }
 
 .steam-item {
@@ -859,35 +884,36 @@ body.mood-golden .logo-sub {
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: #36493d;
+  color: #2f4337;
   font-family: var(--serif);
   font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   cursor: pointer;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s, background 0.2s, padding-left 0.22s;
 }
 
 body.mood-golden .steam-item {
-  color: rgba(255, 245, 232, 0.86);
+  color: rgba(255, 246, 234, 0.88);
 }
 
 .steam-arrow {
-  font-size: 12px;
-  color: #d97e78;
+  font-family: var(--pixel);
+  font-size: 11px;
+  color: #d97a74;
   opacity: 0;
   transform: translateX(-8px);
   transition: opacity 0.2s, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .steam-item.primary {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1f3227;
+  font-size: 18.5px;
+  font-weight: 700;
+  color: #1b2e23;
 }
 
 body.mood-golden .steam-item.primary {
-  color: #fffaf0;
+  color: #fffbf2;
 }
 
 .steam-item.primary .steam-arrow,
@@ -900,42 +926,46 @@ body.mood-golden .steam-item.primary {
 .steam-item:hover,
 .steam-item:focus-visible {
   outline: none;
-  color: #1d3126;
+  color: #182b20;
   padding-left: 12px;
-  background: rgba(255, 252, 246, 0.56);
+  background: rgba(255, 252, 246, 0.62);
 }
 
 body.mood-golden .steam-item:hover,
 body.mood-golden .steam-item:focus-visible {
   color: #ffffff;
-  background: rgba(255, 244, 230, 0.14);
+  background: rgba(255, 244, 230, 0.15);
 }
 
 .steam-item.subtle {
   margin-top: 8px;
-  font-size: 13.5px;
-  color: #66776b;
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #5f7165;
 }
 
 body.mood-golden .steam-item.subtle {
-  color: rgba(248, 228, 206, 0.72);
+  color: rgba(248, 228, 206, 0.74);
 }
 
 .steam-key {
   margin-left: 6px;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 3px;
-  font: 600 9.5px ui-monospace, SFMono-Regular, monospace;
-  letter-spacing: 1px;
-  color: #5b6d61;
+  font-family: var(--pixel);
+  font-size: 8.5px;
+  letter-spacing: 0.8px;
+  color: #4f6356;
   background: rgba(54, 79, 62, 0.09);
   border: 1px solid rgba(54, 79, 62, 0.18);
 }
 
 body.mood-golden .steam-key {
   color: #fbead8;
-  background: rgba(255, 242, 224, 0.12);
-  border-color: rgba(255, 242, 224, 0.25);
+  background: rgba(255, 242, 224, 0.14);
+  border-color: rgba(255, 242, 224, 0.28);
 }
 
 .title-footer {
@@ -944,9 +974,10 @@ body.mood-golden .steam-key {
   justify-content: space-between;
   gap: 16px;
   pointer-events: auto;
-  font: 500 10.5px ui-monospace, SFMono-Regular, monospace;
-  letter-spacing: 0.08em;
-  color: #637368;
+  font-family: var(--pixel);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #5c6e62;
 }
 
 body.mood-golden .title-footer {
