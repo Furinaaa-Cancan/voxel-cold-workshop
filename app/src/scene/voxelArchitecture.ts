@@ -401,13 +401,13 @@ export function buildCoolCornerArchitecture(
   // Register exact solid architectural wall & indoor furniture colliders!
   colliders.push(
     // Back plaster wall
-    { kind: 'box', cx: (minX + maxX) / 2, cz: minZ - 0.10, hw: (maxX - minX) / 2 + 0.18, hd: 0.22 },
+    { kind: 'box', cx: (minX + maxX) / 2, cz: minZ - 0.10, hw: (maxX - minX) / 2 + 0.18, hd: 0.22, blocksCam: true },
     // East plaster wall + upholstered banquette
-    { kind: 'box', cx: maxX - 0.18, cz: (minZ + maxZ) / 2, hw: 0.58, hd: (maxZ - minZ) / 2 + 0.15 },
+    { kind: 'box', cx: maxX - 0.18, cz: (minZ + maxZ) / 2, hw: 0.58, hd: (maxZ - minZ) / 2 + 0.15, blocksCam: true },
     // West glass storefront wall
-    { kind: 'box', cx: minX, cz: (minZ + cornerCz) / 2, hw: 0.18, hd: (cornerCz - minZ) / 2 + 0.15 },
+    { kind: 'box', cx: minX, cz: (minZ + cornerCz) / 2, hw: 0.18, hd: (cornerCz - minZ) / 2 + 0.15, blocksCam: true },
     // Curved corner glass wall arc
-    { kind: 'arc', cx: cornerCx, cz: cornerCz, rIn: cornerR - 0.18, rOut: cornerR + 0.18, a0: Math.PI * 0.5, a1: Math.PI },
+    { kind: 'arc', cx: cornerCx, cz: cornerCz, rIn: cornerR - 0.18, rOut: cornerR + 0.18, a0: Math.PI * 0.5, a1: Math.PI, blocksCam: true },
     // Exterior bronze support column
     { kind: 'circle', cx: maxX - 0.1, cz: maxZ + 0.85, r: 0.22 },
     // West window oak bar + 2 stools

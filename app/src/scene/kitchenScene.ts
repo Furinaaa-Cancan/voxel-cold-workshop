@@ -9,6 +9,9 @@ import {
   GRID_W,
   buildBlenderMixConfig,
   getFacingTile,
+  getGroundHeight,
+  getWorldColliders,
+  setDynamicColliders,
   setWorldColliders,
   type HoldItem,
   type KitchenEvent,
@@ -235,10 +238,19 @@ export class KitchenScene {
   private cameraMode: CameraMode = 'iso';
   // camYaw = direction camera is looking in radians (Math.PI = looking North -Z, matching chef.facing!)
   private camYaw = Math.PI - 0.26;
+  private targetCamYaw = Math.PI - 0.26;
   private camPitch = 0.64; // iso/third elevation angle above horizon
+  private targetCamPitch = 0.64;
   private fpPitch = -0.10; // first-person look up/down pitch
+  private targetFpPitch = -0.10;
   private camZoom = 1.02;
+  private targetCamZoom = 1.02;
   private thirdDist = 4.6;
+  private targetThirdDist = 4.6;
+  private smoothThirdDist = 4.6;
+  private manualRoofOverride: boolean | null = null;
+  private chefShadow!: THREE.Mesh;
+  private chefShadowMat!: THREE.MeshBasicMaterial;
   private curCamPos = new THREE.Vector3(-4, 14, 17);
   private curCamTarget = new THREE.Vector3(0.5, 0.75, 0.15);
   private camInitialized = false;
@@ -432,18 +444,18 @@ export class KitchenScene {
     this.waypointRing.visible = false;
     this.scene.add(this.waypointRing);
 
-    // Fine-voxel chef character!
+    // Fine-voxel chef character + grounded dynamic contact shadow disc!
     this.chefRig = buildVoxelChef();
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: '#38473c',
+    this.chefShadowMat = new THREE.MeshBasicMaterial({
+      color: '#1b2620',
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.24,
       depthWrite: false,
     });
-    const shadowPad = new THREE.Mesh(BOX_GEO, shadowMat);
-    shadowPad.scale.set(0.62, 0.012, 0.62);
-    shadowPad.position.set(0, 0.025, 0);
-    this.chefRig.root.add(shadowPad);
+    const shadowGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.012, 16);
+    this.chefShadow = new THREE.Mesh(shadowGeo, this.chefShadowMat);
+    this.chefShadow.position.set(0, 0.015, 0);
+    this.scene.add(this.chefShadow);
     this.scene.add(this.chefRig.root);
 
     this.scene.add(this.dynamicGroup);
@@ -724,6 +736,7 @@ export class KitchenScene {
   }
 
   setFullRoof(on: boolean): void {
+    this.manualRoofOverride = on;
     if (this.fullRoofGroup) this.fullRoofGroup.visible = on;
   }
 
@@ -852,7 +865,19 @@ export class KitchenScene {
       } else if (ev.type === 'rinse_done') {
         this.spawnParticles(wx, 1.08, wz, '#96dff2', 12, 2.2);
       } else if (ev.type === 'dash') {
-        this.spawnParticles(wx, 0.16, wz, '#f6efe4', 7, 1.3);
+        const gy = getGroundHeight(wx, wz);
+        this.spawnParticles(wx, gy + 0.14, wz, '#f6efe4', 7, 1.35);
+      } else if (ev.type === 'jump') {
+        const gy = getGroundHeight(wx, wz);
+        this.spawnParticles(wx, gy + 0.08, wz, '#f6efe4', 5, 1.15);
+      } else if (ev.type === 'chef_land') {
+        const gy = getGroundHeight(wx, wz);
+        this.spawnParticles(wx, gy + 0.08, wz, '#f2e8da', 8, 1.45);
+      } else if (ev.type === 'footstep') {
+        const gy = getGroundHeight(wx, wz);
+        if (Math.random() < 0.45) {
+          this.spawnParticles(wx, gy + 0.06, wz, gy < -0.05 ? '#d8d2cb' : '#f4eee2', 1, 0.55);
+        }
       } else if (ev.type === 'serve_ok') {
         this.bellBounce = 1;
         this.living.celebrateGuests();
@@ -869,7 +894,23 @@ export class KitchenScene {
 
   render(state: KitchenGameState, dt: number, nowSec: number): void {
     this.syncCrates(state.crateFruits);
-    this.living.update(dt, nowSec);
+    const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
+    this.living.update(dt, nowSec, cx, cz);
+    setDynamicColliders(this.living.getNpcColliders());
+
+    // Velvet exponential damping for orbit, pitch, and zoom controls
+    const camEase = 1 - Math.exp(-16 * dt);
+    this.camYaw += (this.targetCamYaw - this.camYaw) * camEase;
+    this.camPitch += (this.targetCamPitch - this.camPitch) * camEase;
+    this.fpPitch += (this.targetFpPitch - this.fpPitch) * camEase;
+    this.camZoom += (this.targetCamZoom - this.camZoom) * camEase;
+    this.thirdDist += (this.targetThirdDist - this.thirdDist) * camEase;
+
+    // Smart Auto-Roof Cutaway in isometric mode: show complete planted skylight roof when strolling outdoors!
+    if (!this.titleShowcase && this.cameraMode === 'iso' && this.manualRoofOverride === null) {
+      const outsideShop = cx < -7.75 || cz > 4.85 || cx > 9.35 || cz < -4.0;
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = outsideShop;
+    }
 
     // Gentle summer afternoon breeze sway on all street trees!
     this.swayNodes.forEach((node, idx) => {
@@ -922,29 +963,66 @@ export class KitchenScene {
       this.throwArcGroup.visible = false;
     }
 
-    // 1. Voxel Chef locomotion, bouncy toque & holding pose
-    const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
+    // 1. Voxel Chef locomotion, jump squash/stretch, contact shadow, bouncy toque & holding pose
     const speedMag = Math.hypot(state.chef.vx, state.chef.vz);
-    const moving = speedMag > 0.2;
-    const bob = moving ? Math.abs(Math.sin(state.chef.walkCycle)) * 0.08 : Math.sin(nowSec * 2.6) * 0.012;
-    this.chefRig.root.position.set(cx, 0, cz);
-    this.chefRig.body.position.y = bob;
-    this.chefRig.root.rotation.y = state.chef.facing;
-    this.chefRig.body.rotation.x = state.chef.dashTimer > 0 ? 0.20 : moving ? 0.06 : 0;
+    const speedRatio = Math.min(1.4, speedMag / 5.3);
+    const moving = speedMag > 0.16;
+    const groundY = getGroundHeight(cx, cz);
+    const airHeight = Math.max(0, state.chef.y - groundY);
+    const walkBob =
+      state.chef.grounded && moving
+        ? Math.abs(Math.sin(state.chef.walkCycle)) * 0.08 * Math.min(1, speedRatio)
+        : 0;
+    const idleBreath = state.chef.grounded && !moving ? Math.sin(nowSec * 2.5) * 0.011 : 0;
 
+    this.chefRig.root.position.set(cx, state.chef.y, cz);
+    this.chefRig.body.position.y = walkBob + idleBreath;
+    this.chefRig.root.rotation.y = state.chef.facing;
+
+    // Expressive forward lean + turn banking roll
+    const targetPitchLean =
+      state.chef.dashTimer > 0
+        ? 0.22
+        : !state.chef.grounded
+          ? Math.max(-0.14, Math.min(0.14, -state.chef.vy * 0.025))
+          : 0.07 * Math.min(1, speedRatio);
+    this.chefRig.body.rotation.x += (targetPitchLean - this.chefRig.body.rotation.x) * (1 - Math.exp(-16 * dt));
+    this.chefRig.body.rotation.z = -state.chef.turnBank;
+
+    // Combine action bounce + jump stretch + landing squash cleanly
     const bounce = state.chef.actionBounce;
-    const sy = 1 + Math.sin(bounce * Math.PI) * 0.13;
-    const sxz = 1 - Math.sin(bounce * Math.PI) * 0.06;
+    const jumpStretch = !state.chef.grounded ? Math.max(-0.08, Math.min(0.16, state.chef.vy * 0.032)) : 0;
+    const landSquashAmt = Math.sin(state.chef.landSquash * Math.PI) * 0.16;
+    const sy = 1 + Math.sin(bounce * Math.PI) * 0.12 + jumpStretch - landSquashAmt;
+    const sxz = 1 - Math.sin(bounce * Math.PI) * 0.055 - jumpStretch * 0.45 + landSquashAmt * 0.6;
     this.chefRig.body.scale.set(sxz, sy, sxz);
 
-    this.chefRig.hat.rotation.x = moving ? -0.10 + Math.sin(state.chef.walkCycle) * 0.10 : 0;
+    this.chefRig.hat.rotation.x =
+      !state.chef.grounded
+        ? -0.14 + Math.max(-0.12, Math.min(0.12, state.chef.vy * 0.03))
+        : (-0.09 + Math.sin(state.chef.walkCycle) * 0.09) * Math.min(1, speedRatio);
 
-    const swing = moving ? Math.sin(state.chef.walkCycle) * 0.46 : 0;
-    this.chefRig.leftLeg.rotation.x = swing;
-    this.chefRig.rightLeg.rotation.x = -swing;
+    // Smooth stride limb swing (tucked mid-air pose when jumping, smooth return to 0 on stop!)
+    const targetSwing = !state.chef.grounded
+      ? 0.28
+      : Math.sin(state.chef.walkCycle) * 0.46 * Math.min(1.15, speedRatio);
+    const limbEase = 1 - Math.exp(-18 * dt);
+    this.chefRig.leftLeg.rotation.x += (targetSwing - this.chefRig.leftLeg.rotation.x) * limbEase;
+    this.chefRig.rightLeg.rotation.x += (-targetSwing - this.chefRig.rightLeg.rotation.x) * limbEase;
+
     const holdLift = state.chef.holding ? -1.10 : 0;
-    this.chefRig.leftArm.rotation.x = state.chef.holding ? holdLift : -swing * 0.7;
-    this.chefRig.rightArm.rotation.x = state.chef.holding ? holdLift : swing * 0.7;
+    const targetLeftArm = state.chef.holding ? holdLift : !state.chef.grounded ? -0.55 : -targetSwing * 0.72;
+    const targetRightArm = state.chef.holding ? holdLift : !state.chef.grounded ? -0.55 : targetSwing * 0.72;
+    this.chefRig.leftArm.rotation.x += (targetLeftArm - this.chefRig.leftArm.rotation.x) * limbEase;
+    this.chefRig.rightArm.rotation.x += (targetRightArm - this.chefRig.rightArm.rotation.x) * limbEase;
+
+    // Grounded contact shadow disc (stays on groundY and softens/shrinks dynamically as chef jumps!)
+    const isFP = !this.titleShowcase && this.cameraMode === 'first';
+    this.chefShadow.visible = !isFP;
+    this.chefShadow.position.set(cx, groundY + 0.015, cz);
+    const shadowScale = 1 / (1 + airHeight * 0.58);
+    this.chefShadow.scale.set(shadowScale, 1, shadowScale);
+    this.chefShadowMat.opacity = 0.24 / (1 + airHeight * 0.9);
 
     const holdSig = this.itemSignature(state.chef.holding);
     if (holdSig !== this.lastChefHoldSig) {
@@ -954,16 +1032,15 @@ export class KitchenScene {
     }
 
     // Hide chef body in First-Person and animate subtle hand viewmodel sway
-    const isFP = !this.titleShowcase && this.cameraMode === 'first';
     this.chefRig.root.visible = !isFP;
     this.fpHandAnchor.visible = isFP && state.chef.holding !== null;
     if (this.fpHandAnchor.visible) {
       this.fpHandAnchor.position.set(
-        0.36 + (moving ? Math.cos(state.chef.walkCycle * 0.5) * 0.025 : 0),
-        -0.34 + bob * 0.35 + Math.sin(bounce * Math.PI) * 0.08,
+        0.36 + (moving ? Math.cos(state.chef.walkCycle * 0.5) * 0.022 * Math.min(1, speedRatio) : 0),
+        -0.34 + walkBob * 0.35 + Math.sin(bounce * Math.PI) * 0.08 - landSquashAmt * 0.22,
         -0.72 + Math.sin(bounce * Math.PI) * 0.06,
       );
-      this.fpHandAnchor.rotation.y = Math.sin(nowSec * 1.6) * 0.12;
+      this.fpHandAnchor.rotation.y = Math.sin(nowSec * 1.6) * 0.10;
     }
 
     // 2. Facing 4-corner bracket highlight
@@ -1192,6 +1269,8 @@ export class KitchenScene {
     const desiredTarget = new THREE.Vector3();
     let desiredFov = 35;
 
+    const dashFovBoost = state.chef.dashTimer > 0 ? 2.4 : 0;
+
     if (this.titleShowcase) {
       // Centered cinema widescreen sunset framing of COOL CORNER, pink parasols, trees & glowing apricot sun!
       desiredFov = 34;
@@ -1201,8 +1280,8 @@ export class KitchenScene {
       desiredPos.set(-12.6 + driftX - distBoost * 0.55, 4.65 + driftY + distBoost * 0.22, 13.8 + distBoost * 0.65);
       desiredTarget.set(0.15 + this.titleParallaxX * 0.35, 2.45 - this.titleParallaxY * 0.2, -0.35);
     } else if (this.cameraMode === 'first') {
-      desiredFov = 68;
-      const eyeY = 1.50 + bob * 0.55;
+      desiredFov = 68 + dashFovBoost;
+      const eyeY = state.chef.y + 1.50 + walkBob * 0.45 - landSquashAmt * 0.18;
       desiredPos.set(cx + sx * 0.35, eyeY + syShake * 0.35, cz);
       const cosP = Math.cos(this.fpPitch);
       desiredTarget.set(
@@ -1211,25 +1290,34 @@ export class KitchenScene {
         cz + Math.cos(this.camYaw) * cosP * 4.0,
       );
     } else if (this.cameraMode === 'third') {
-      desiredFov = 52;
+      desiredFov = 52 + dashFovBoost;
       const pitch = Math.max(0.18, Math.min(1.05, this.camPitch));
-      let dist = this.thirdDist;
-      desiredTarget.set(cx + Math.sin(this.camYaw) * 0.55, 1.32, cz + Math.cos(this.camYaw) * 0.55);
-      // Soft spring-arm pull-in when backing near the back/east shop walls!
-      const rawX = desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch);
-      const rawZ = desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch);
-      if (rawZ < -3.45 && cz > -3.5) dist = Math.min(dist, Math.max(1.8, (desiredTarget.z + 3.45) / Math.max(0.2, Math.cos(this.camYaw) * Math.cos(pitch))));
-      if (rawX > 8.85 && cx < 8.9) dist = Math.min(dist, Math.max(1.8, (8.85 - desiredTarget.x) / Math.max(0.2, -Math.sin(this.camYaw) * Math.cos(pitch))));
+      const targetY = state.chef.y + 1.32;
+      desiredTarget.set(cx + Math.sin(this.camYaw) * 0.55, targetY, cz + Math.cos(this.camYaw) * 0.55);
+
+      // True multi-collider spring-arm obstacle sweep against all solid walls & neighbor buildings!
+      const armDirX = -Math.sin(this.camYaw) * Math.cos(pitch);
+      const armDirY = Math.sin(pitch);
+      const armDirZ = -Math.cos(this.camYaw) * Math.cos(pitch);
+      const maxDist = this.thirdDist;
+      const safeDist = this.computeSpringArmDist(desiredTarget.x, desiredTarget.y, desiredTarget.z, armDirX, armDirY, armDirZ, maxDist);
+      // Fast pull-in when hitting a wall (zero clip!), gentle smooth recovery when clear
+      const armRate = safeDist < this.smoothThirdDist ? 18 : 6.5;
+      this.smoothThirdDist += (safeDist - this.smoothThirdDist) * (1 - Math.exp(-armRate * dt));
+
+      const dist = this.smoothThirdDist;
       desiredPos.set(
-        desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx * 0.5,
-        Math.max(0.75, desiredTarget.y + Math.sin(pitch) * dist) + syShake * 0.5,
-        desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch),
+        desiredTarget.x + armDirX * dist + sx * 0.5,
+        Math.max(groundY + 0.65, desiredTarget.y + armDirY * dist) + syShake * 0.5,
+        desiredTarget.z + armDirZ * dist,
       );
     } else {
-      desiredFov = 35;
+      desiredFov = 35 + dashFovBoost * 0.6;
       const pitch = Math.max(0.24, Math.min(1.22, this.camPitch));
       const dist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.4) * this.camZoom;
-      desiredTarget.set(cx * 0.34 + 0.5, 0.8, cz * 0.28 + 0.2);
+      // Gently follow chef further when exploring the outer street & pocket park!
+      const followW = cx < -7.5 || cz > 4.6 || cx > 9.0 ? 0.68 : 0.36;
+      desiredTarget.set(cx * followW + 0.4, Math.max(0.55, state.chef.y + 0.78), cz * followW + 0.2);
       desiredPos.set(
         desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx,
         desiredTarget.y + Math.sin(pitch) * dist + syShake,
@@ -1261,14 +1349,63 @@ export class KitchenScene {
     this.composer.render();
   }
 
+  /**
+   * Sweeps the 3rd-person camera arm against all solid wall & building colliders
+   * (with a 0.36m cushion) so rotating near glass walls or alley buildings never clips.
+   */
+  private computeSpringArmDist(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+  ): number {
+    const colliders = getWorldColliders();
+    const pad = 0.36;
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const d = (i / steps) * maxDist;
+      const px = ox + dx * d;
+      const py = oy + dy * d;
+      const pz = oz + dz * d;
+      // Above roof parapet height (3.7m), walls no longer obstruct the camera
+      const checkShopWalls = py < 3.65;
+      for (let j = 0; j < colliders.length; j++) {
+        const c = colliders[j]!;
+        if (!c.blocksCam) continue;
+        // Neighboring buildings are tall (~9-11m), shop walls are ~3.5m
+        const isTallNeighbor = c.kind === 'box' && (c.cz < -7 || c.cx > 14 || c.cx < -16);
+        if (!isTallNeighbor && !checkShopWalls) continue;
+        if (c.kind === 'box') {
+          if (Math.abs(px - c.cx) < c.hw + pad && Math.abs(pz - c.cz) < c.hd + pad) {
+            return Math.max(1.45, ((i - 1) / steps) * maxDist);
+          }
+        } else if (c.kind === 'arc') {
+          const dist = Math.hypot(px - c.cx, pz - c.cz);
+          if (dist >= c.rIn - pad && dist <= c.rOut + pad) {
+            let ang = Math.atan2(pz - c.cz, px - c.cx);
+            if (ang < c.a0 - 0.001) ang += Math.PI * 2;
+            if (ang >= c.a0 && ang <= c.a1) {
+              return Math.max(1.45, ((i - 1) / steps) * maxDist);
+            }
+          }
+        }
+      }
+    }
+    return maxDist;
+  }
+
   setTitleShowcase(on: boolean): void {
     this.titleShowcase = on;
-    // Show the complete planted skylight roof on the Steam title screen;
-    // smoothly open cutaway when gliding into isometric gameplay!
+    // Show the complete planted skylight roof on the title screen;
+    // reset manual roof override so smart auto-roof cutaway activates cleanly in gameplay!
     if (on) {
-      this.setFullRoof(true);
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = true;
     } else if (this.cameraMode === 'iso') {
-      this.setFullRoof(false);
+      this.manualRoofOverride = null;
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = false;
     }
   }
 
@@ -1280,17 +1417,26 @@ export class KitchenScene {
   setCameraMode(mode: CameraMode, chefFacing?: number): void {
     this.cameraMode = mode;
     if (mode === 'third') {
-      if (chefFacing !== undefined) this.camYaw = chefFacing;
-      this.camPitch = 0.34;
-      this.thirdDist = 4.6;
-      this.setFullRoof(true);
+      if (chefFacing !== undefined) {
+        this.camYaw = chefFacing;
+        this.targetCamYaw = chefFacing;
+      }
+      this.targetCamPitch = 0.34;
+      this.targetThirdDist = 4.6;
+      this.smoothThirdDist = 4.6;
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = true;
     } else if (mode === 'first') {
-      if (chefFacing !== undefined) this.camYaw = chefFacing;
+      if (chefFacing !== undefined) {
+        this.camYaw = chefFacing;
+        this.targetCamYaw = chefFacing;
+      }
       this.fpPitch = -0.10;
-      this.setFullRoof(true);
+      this.targetFpPitch = -0.10;
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = true;
     } else {
-      this.camPitch = 0.64;
-      this.setFullRoof(false);
+      this.targetCamPitch = 0.64;
+      this.manualRoofOverride = null;
+      if (this.fullRoofGroup) this.fullRoofGroup.visible = false;
     }
   }
 
@@ -1303,13 +1449,13 @@ export class KitchenScene {
   }
 
   rotateCamera(deltaYaw: number, deltaPitch: number): void {
-    this.camYaw += deltaYaw;
+    this.targetCamYaw += deltaYaw;
     if (this.cameraMode === 'first') {
-      this.fpPitch = Math.max(-0.72, Math.min(0.68, this.fpPitch + deltaPitch));
+      this.targetFpPitch = Math.max(-0.78, Math.min(0.72, this.targetFpPitch + deltaPitch));
     } else if (this.cameraMode === 'third') {
-      this.camPitch = Math.max(0.18, Math.min(1.05, this.camPitch + deltaPitch));
+      this.targetCamPitch = Math.max(0.18, Math.min(1.05, this.targetCamPitch + deltaPitch));
     } else {
-      this.camPitch = Math.max(0.24, Math.min(1.22, this.camPitch + deltaPitch));
+      this.targetCamPitch = Math.max(0.24, Math.min(1.22, this.targetCamPitch + deltaPitch));
     }
   }
 
@@ -1362,9 +1508,9 @@ export class KitchenScene {
 
   adjustZoom(delta: number): void {
     if (this.cameraMode === 'third') {
-      this.thirdDist = Math.max(2.3, Math.min(9.5, this.thirdDist + delta * 5.2));
+      this.targetThirdDist = Math.max(2.3, Math.min(9.5, this.targetThirdDist + delta * 5.2));
     } else if (this.cameraMode === 'iso') {
-      this.camZoom = Math.max(0.52, Math.min(1.75, this.camZoom + delta));
+      this.targetCamZoom = Math.max(0.52, Math.min(1.75, this.targetCamZoom + delta));
     }
   }
 

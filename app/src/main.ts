@@ -15,12 +15,14 @@ import {
   commandChefToTile,
   createKitchenGame,
   getFacingTile,
+  getGroundHeight,
   interactAction,
   interactPrimary,
   setCrateFruit,
   stepKitchen,
   throwHeldItem,
   triggerDash,
+  triggerJump,
   type KitchenGameState,
   type KitchenTile,
 } from './game/kitchenSim.js';
@@ -555,7 +557,23 @@ async function boot(): Promise<void> {
 
     if (e.code === 'Space') {
       e.preventDefault();
-      if (!e.repeat) interactPrimary(game, atlas);
+      if (!e.repeat) {
+        const facing = getFacingTile(game);
+        if (facing) {
+          const evCountBefore = game.events.length;
+          const holdBefore = game.chef.holding;
+          interactPrimary(game, atlas);
+          // If facing an idle counter with no interaction triggered, hop cleanly instead!
+          if (game.events.length === evCountBefore && game.chef.holding === holdBefore) {
+            triggerJump(game);
+          }
+        } else {
+          triggerJump(game);
+        }
+      }
+    } else if (e.code === 'KeyJ' || e.code === 'KeyC') {
+      e.preventDefault();
+      if (!e.repeat) triggerJump(game);
     } else if (e.code === 'KeyE' || e.code === 'KeyF') {
       e.preventDefault();
       if (!e.repeat) interactAction(game, atlas);
@@ -586,6 +604,11 @@ async function boot(): Promise<void> {
         throwHeldItem(game);
       }
     }
+  });
+
+  // Prevent stuck movement keys if window loses focus while walking
+  window.addEventListener('blur', () => {
+    keys.clear();
   });
 
   // Smooth 360-degree drag-to-look/orbit + click-to-interact distinction!
@@ -973,7 +996,12 @@ async function boot(): Promise<void> {
         if (ev.type === 'pickup' || ev.type === 'throw') synth.playPickup();
         else if (ev.type === 'place' || ev.type === 'land') synth.playPlace();
         else if (ev.type === 'dash') synth.playDash();
-        else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
+        else if (ev.type === 'jump') synth.playJump();
+        else if (ev.type === 'chef_land') synth.playLand(!!ev.shake);
+        else if (ev.type === 'footstep') {
+          const gy = getGroundHeight(ev.x - game.width / 2, ev.z - game.height / 2);
+          synth.playFootstep(gy < -0.05);
+        } else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
         else if (ev.type === 'chop_done') {
           synth.playJudge(true);
           spawnWorldPop(ev.x, ev.z, zh() ? '切好!' : 'CHOPPED!');

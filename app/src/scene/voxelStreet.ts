@@ -617,6 +617,7 @@ export function buildCoolCornerStreetWorld(
       cz: nz,
       hw: (rotated ? nd : nw) / 2 + 0.25,
       hd: (rotated ? nw : nd) / 2 + 0.25,
+      blocksCam: true,
     });
   }
 

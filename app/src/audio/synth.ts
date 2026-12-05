@@ -354,6 +354,65 @@ export class WorkbenchSynth {
     });
   }
 
+  /** Whisper-soft tactile footstep tap (warm stone inside/sidewalk, slightly crisper on street). */
+  playFootstep(onStreet = false): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = (onStreet ? 680 : 480) + (Math.random() - 0.5) * 110;
+    bp.Q.value = 2.2;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.018, now);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.042);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.4, 0.05);
+  }
+
+  /** Cozy buoyant upward hop sound. */
+  playJump(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.11);
+    gain.gain.setValueAtTime(0.042, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  /** Soft cushioned landing thud. */
+  playLand(hard = false): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(hard ? 145 : 120, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.075);
+    gain.gain.setValueAtTime(hard ? 0.055 : 0.036, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
   /**
    * Gentle healing Lo-Fi Rhodes chord ambience (Fmaj7 -> Em7 -> Dm7 -> Cmaj7).
    * Quieter outdoors where breeze/fountain feels airy, warmer inside COOL CORNER.

@@ -7,6 +7,7 @@ import type { AtlasIndex } from '../types.ts';
 import {
   commandChefToTile,
   createKitchenGame,
+  getGroundHeight,
   getTile,
   interactAction,
   interactPrimary,
@@ -14,6 +15,7 @@ import {
   stepKitchen,
   throwHeldItem,
   triggerDash,
+  triggerJump,
 } from './kitchenSim.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -188,5 +190,64 @@ test('outdoor terrace exploration respects solid WorldColliders (parasols, trees
   // Chef moved freely onto the terrace (z > 7.6), but stopped solidly before entering the parasol radius!
   assert.ok(game.chef.z > 7.8, `Chef should walk onto terrace: z=${game.chef.z}`);
   assert.ok(game.chef.z < 8.5, `Chef clipped into outdoor parasol collider: z=${game.chef.z}`);
+  setWorldColliders([]);
+});
+
+test('chef jumping launches smoothly, peaks cleanly, and lands with squash event', () => {
+  const game = createKitchenGame(atlas, 'free');
+  assert.equal(game.chef.grounded, true);
+  assert.equal(game.chef.y, 0);
+
+  triggerJump(game);
+  let maxY = 0;
+  let sawJump = false;
+  let sawLand = false;
+  for (let i = 0; i < 40; i++) {
+    stepKitchen(game, atlas, 0.03, { moveX: 0, moveZ: 0, holdingChop: false });
+    if (game.chef.y > maxY) maxY = game.chef.y;
+    for (const ev of game.events.splice(0)) {
+      if (ev.type === 'jump') sawJump = true;
+      if (ev.type === 'chef_land') sawLand = true;
+    }
+  }
+
+  assert.equal(sawJump, true);
+  assert.equal(sawLand, true);
+  assert.ok(maxY > 0.7 && maxY < 1.1, `Expected crisp hop peak around 0.85m, got ${maxY}`);
+  assert.equal(game.chef.grounded, true);
+  assert.equal(game.chef.y, 0);
+});
+
+test('ground elevation steps cleanly off sidewalk curb onto asphalt crosswalk and back up', () => {
+  assert.equal(getGroundHeight(0, 6.0), 0); // COOL CORNER terrace sidewalk
+  assert.equal(getGroundHeight(0, 9.5), -0.16); // Main street crosswalk asphalt
+  assert.equal(getGroundHeight(0, 14.0), 0); // South Pocket Park plaza
+
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([]);
+  game.chef.x = 6.0; // world x = 0
+  game.chef.z = 10.2; // world z = 6.7 (on sidewalk)
+  let minStreetY = 0;
+  for (let i = 0; i < 40; i++) {
+    stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 1, holdingChop: false });
+    if (game.chef.y < minStreetY) minStreetY = game.chef.y;
+  }
+  assert.ok(minStreetY < -0.12, `Chef should step down onto asphalt street (-0.16) while crossing, got minY=${minStreetY}`);
+  assert.ok(Math.abs(game.chef.y) < 0.02, `Chef should step cleanly back up onto South Pocket Park sidewalk, got y=${game.chef.y}`);
+});
+
+test('grazing a circular obstacle glides smoothly around its curve without snagging', () => {
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([{ kind: 'circle', cx: 0, cz: 6.0, r: 1.0 }]);
+  // Approach slightly off-center (x = 6.55 -> world +0.55) walking straight south
+  game.chef.x = 6.55;
+  game.chef.z = 7.6;
+  for (let i = 0; i < 60; i++) {
+    stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 1, holdingChop: false });
+  }
+  const wx = game.chef.x - game.width / 2;
+  const wz = game.chef.z - game.height / 2;
+  assert.ok(game.chef.z > 9.6, `Chef should glide smoothly around parasol edge: z=${game.chef.z}`);
+  assert.ok(Math.hypot(wx, wz - 6.0) >= 1.24, `Chef should never penetrate parasol radius`);
   setWorldColliders([]);
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getGroundHeight, type WorldCollider } from '../game/kitchenSim.ts';
 import { VOXEL_PALETTES as P, VOXEL_SOLID_MAT, VoxelLattice, type VoxelPalette } from './voxelEngine.ts';
 
 interface NpcStyle {
@@ -21,6 +22,8 @@ interface StrollerNpc {
   segT: number;
   speed: number;
   phase: number;
+  walkBlend: number;
+  curY: number;
 }
 
 interface SeatedGuest {
@@ -269,43 +272,43 @@ export class LivingNeighborhood {
       });
     });
 
-    // 5. Three Peaceful Neighborhood Strollers looping cleanly along open sidewalks & pocket park!
+    // 5. Three Peaceful Neighborhood Strollers looping cleanly along verified obstacle-free lanes!
     const strollerDefs: Array<{ waypoints: Array<[number, number]>; speed: number; style: NpcStyle }> = [
-      // Strolling around the South Pocket Park Fountain Plaza
+      // Strolling around the South Pocket Park Fountain Plaza (100% clear of fountain, benches & lamps)
       {
         waypoints: [
-          [-5.0, 13.8],
-          [-0.8, 13.8],
-          [3.6, 13.8],
-          [6.8, 13.8],
-          [6.8, 16.8],
-          [1.2, 17.6],
-          [-5.0, 16.8],
+          [-4.6, 13.6],
+          [3.6, 13.6],
+          [6.8, 13.6],
+          [6.8, 16.9],
+          [1.2, 17.4],
+          [-4.6, 16.9],
         ],
         speed: 1.05,
         style: { top: P.cream, bottom: P.sageDark, hair: P.bark, hat: P.blush },
       },
-      // Strolling along the sunlit main street sidewalk in front of COOL CORNER & across crosswalk
+      // Strolling along the East terrace, main street crosswalk & park edge (steps cleanly off curbs!)
       {
         waypoints: [
-          [-4.8, 6.2],
-          [2.8, 6.2],
-          [7.4, 6.2],
-          [7.4, 9.6],
-          [-4.8, 9.6],
+          [10.2, 5.8],
+          [10.2, 9.5],
+          [-2.8, 9.5],
+          [-2.8, 11.9],
+          [4.6, 11.9],
+          [10.2, 11.9],
+          [10.2, 9.5],
         ],
         speed: 1.12,
         style: { top: P.sage, bottom: P.charcoal, hair: P.charcoal },
       },
-      // Strolling along the West Tree-Lined Boulevard promenade
+      // Strolling peacefully along the open West street & boulevard promenade
       {
         waypoints: [
-          [-17.4, -4.2],
-          [-17.4, 2.0],
-          [-17.4, 10.2],
-          [-16.2, 10.2],
-          [-16.2, 2.0],
-          [-16.2, -4.2],
+          [-15.8, 7.2],
+          [-15.8, 11.2],
+          [-12.4, 11.2],
+          [-12.4, 3.8],
+          [-14.6, 3.8],
         ],
         speed: 0.95,
         style: { top: P.blush, bottom: P.woodDark, hair: P.bark, hat: P.cream },
@@ -315,7 +318,8 @@ export class LivingNeighborhood {
     strollerDefs.forEach((def, idx) => {
       const npc = buildVoxelNpc(def.style, false);
       const start = def.waypoints[0]!;
-      npc.root.position.set(start[0], 0, start[1]);
+      const startY = getGroundHeight(start[0], start[1]);
+      npc.root.position.set(start[0], startY, start[1]);
       this.group.add(npc.root);
       this.strollers.push({
         root: npc.root,
@@ -329,6 +333,8 @@ export class LivingNeighborhood {
         segT: 0,
         speed: def.speed,
         phase: idx * 1.7,
+        walkBlend: 1,
+        curY: startY,
       });
     });
   }
@@ -339,7 +345,19 @@ export class LivingNeighborhood {
     }
   }
 
-  update(dt: number, nowSec: number): void {
+  /** Live circular colliders for all strolling & seated neighbors so the player never clips through them. */
+  getNpcColliders(): WorldCollider[] {
+    const out: WorldCollider[] = [];
+    for (const s of this.strollers) {
+      out.push({ kind: 'circle', cx: s.root.position.x, cz: s.root.position.z, r: 0.34 });
+    }
+    for (const g of this.seatedGuests) {
+      out.push({ kind: 'circle', cx: g.root.position.x, cz: g.root.position.z, r: 0.32 });
+    }
+    return out;
+  }
+
+  update(dt: number, nowSec: number, chefWx = 999, chefWz = 999): void {
     // 1. Drift voxel clouds gently across the sky
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
@@ -386,15 +404,20 @@ export class LivingNeighborhood {
       }
     }
 
-    // 5. Animate peaceful neighborhood strollers
+    // 5. Animate peaceful neighborhood strollers (with curb elevation & polite player yield!)
     for (const s of this.strollers) {
+      const curX = s.root.position.x;
+      const curZ = s.root.position.z;
+      const distToChef = Math.hypot(chefWx - curX, chefWz - curZ);
+      const yielding = distToChef < 1.35;
+      const targetWalk = yielding ? 0 : 1;
+      s.walkBlend += (targetWalk - s.walkBlend) * (1 - Math.exp(-8 * dt));
+
       const a = s.waypoints[s.segIdx]!;
       const nextIdx = (s.segIdx + 1) % s.waypoints.length;
       const b = s.waypoints[nextIdx]!;
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const dist = Math.max(0.01, Math.hypot(dx, dz));
-      s.segT += (s.speed * dt) / dist;
+      const dist = Math.max(0.01, Math.hypot(b[0] - a[0], b[1] - a[1]));
+      s.segT += (s.speed * s.walkBlend * dt) / dist;
       if (s.segT >= 1) {
         s.segT -= 1;
         s.segIdx = nextIdx;
@@ -403,17 +426,21 @@ export class LivingNeighborhood {
       const curB = s.waypoints[(s.segIdx + 1) % s.waypoints.length]!;
       const wx = curA[0] + (curB[0] - curA[0]) * s.segT;
       const wz = curA[1] + (curB[1] - curA[1]) * s.segT;
-      s.root.position.set(wx, 0, wz);
+      const targetY = getGroundHeight(wx, wz);
+      s.curY += (targetY - s.curY) * (1 - Math.exp(-16 * dt));
+      s.root.position.set(wx, s.curY, wz);
 
-      const targetAng = Math.atan2(curB[0] - curA[0], curB[1] - curA[1]);
+      const targetAng = yielding
+        ? Math.atan2(chefWx - wx, chefWz - wz)
+        : Math.atan2(curB[0] - curA[0], curB[1] - curA[1]);
       let diff = targetAng - s.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      s.root.rotation.y += diff * Math.min(1, dt * 6);
+      s.root.rotation.y += diff * Math.min(1, dt * 6.5);
 
       const cycle = nowSec * 6.2 + s.phase;
-      const swing = Math.sin(cycle) * 0.36;
-      s.body.position.y = Math.abs(Math.sin(cycle)) * 0.04;
+      const swing = Math.sin(cycle) * 0.36 * s.walkBlend;
+      s.body.position.y = Math.abs(Math.sin(cycle)) * 0.04 * s.walkBlend + Math.sin(nowSec * 2 + s.phase) * 0.008;
       s.leftLeg.rotation.x = swing;
       s.rightLeg.rotation.x = -swing;
       s.leftArm.rotation.x = -swing * 0.6;

@@ -49,7 +49,8 @@ Every signature drink you craft can be framed inside the **Creation Postcard Stu
 | --- | --- |
 | `W A S D` / `↑ ↓ ← →` | Stroll around the café & street corner (camera-relative) |
 | Drag mouse / Scroll | 360° orbit & zoom camera |
-| `Space` / Click station | Grab, rinse, place, pour, or serve (auto-routes via BFS) |
+| `Space` / Click station | Grab, rinse, place, pour, or serve at a station — or **Jump** when strolling freely |
+| `J` / `C` | Jump anytime (with coyote-time & curb-hopping physics) |
 | `E` | Chop fruit / Start or stop blender |
 | Hold & release `Q` / Right-click | Aim parabolic arc & toss fruit into a counter or blender |
 | `Shift` | Quick dash |

@@ -106,6 +106,9 @@ export interface KitchenEvent {
     | 'order_expired'
     | 'trash'
     | 'dash'
+    | 'jump'
+    | 'chef_land'
+    | 'footstep'
     | 'hint';
   x: number;
   z: number;
@@ -118,14 +121,22 @@ export interface KitchenEvent {
 
 export interface ChefState {
   x: number;
+  y: number;
   z: number;
   vx: number;
+  vy: number;
   vz: number;
   facing: number;
+  grounded: boolean;
+  coyoteTimer: number;
+  jumpBuffer: number;
+  landSquash: number;
+  turnBank: number;
   holding: HoldItem | null;
   dashTimer: number;
   dashCooldown: number;
   walkCycle: number;
+  lastStepHalf: number;
   actionBounce: number;
   choppingTileKey: string | null;
   autoChopTile: { x: number; z: number } | null;
@@ -254,14 +265,22 @@ export function createKitchenGame(
     crateFruits: crates,
     chef: {
       x: 5.5,
+      y: 0,
       z: 4.8,
       vx: 0,
+      vy: 0,
       vz: 0,
       facing: Math.PI,
+      grounded: true,
+      coyoteTimer: 0.11,
+      jumpBuffer: 0,
+      landSquash: 0,
+      turnBank: 0,
       holding: null,
       dashTimer: 0,
       dashCooldown: 0,
       walkCycle: 0,
+      lastStepHalf: 0,
       actionBounce: 0,
       choppingTileKey: null,
       autoChopTile: null,
@@ -426,19 +445,49 @@ export function getFacingTile(state: KitchenGameState): KitchenTile | null {
 }
 
 export type WorldCollider =
-  | { kind: 'box'; cx: number; cz: number; hw: number; hd: number }
-  | { kind: 'circle'; cx: number; cz: number; r: number }
-  | { kind: 'arc'; cx: number; cz: number; rIn: number; rOut: number; a0: number; a1: number };
+  | { kind: 'box'; cx: number; cz: number; hw: number; hd: number; blocksCam?: boolean }
+  | { kind: 'circle'; cx: number; cz: number; r: number; blocksCam?: boolean }
+  | { kind: 'arc'; cx: number; cz: number; rIn: number; rOut: number; a0: number; a1: number; blocksCam?: boolean };
 
 let activeWorldColliders: WorldCollider[] = [];
+let dynamicWorldColliders: WorldCollider[] = [];
 
 export function setWorldColliders(colliders: WorldCollider[]): void {
   activeWorldColliders = colliders;
 }
 
-function hitsWorldCollider(wx: number, wz: number): boolean {
-  for (let i = 0; i < activeWorldColliders.length; i++) {
-    const c = activeWorldColliders[i]!;
+export function setDynamicColliders(colliders: WorldCollider[]): void {
+  dynamicWorldColliders = colliders;
+}
+
+export function getWorldColliders(): readonly WorldCollider[] {
+  return activeWorldColliders;
+}
+
+/**
+ * Exact elevation map matching COOL CORNER's architectural terrace, sidewalks,
+ * pocket park, west boulevard, and recessed asphalt city streets (-0.16m).
+ */
+export function getGroundHeight(wx: number, wz: number): number {
+  // 1. COOL CORNER curved limestone sidewalk terrace & interior floor
+  if (wx >= -10.45 && wx <= 14.40 && wz >= -5.22 && wz <= 7.45) {
+    if (wx < -5.95 && wz > 2.95) {
+      if (Math.hypot(wx + 5.95, wz - 2.95) <= 4.55) return 0;
+    } else {
+      return 0;
+    }
+  }
+  // 2. South Pocket Park Plaza
+  if (wx >= -11.45 && wx <= 16.05 && wz >= 11.35 && wz <= 19.25) return 0;
+  // 3. West Tree-Lined Boulevard Promenade
+  if (wx >= -21.55 && wx <= -14.35 && wz >= -8.55 && wz <= 19.25) return 0;
+  // 4. Recessed city asphalt streets & zebra crosswalks
+  return -0.16;
+}
+
+function hitsColliderList(list: WorldCollider[], wx: number, wz: number): boolean {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!;
     if (c.kind === 'box') {
       if (Math.abs(wx - c.cx) < c.hw && Math.abs(wz - c.cz) < c.hd) return true;
     } else if (c.kind === 'circle') {
@@ -459,6 +508,10 @@ function hitsWorldCollider(wx: number, wz: number): boolean {
   return false;
 }
 
+function hitsWorldCollider(wx: number, wz: number): boolean {
+  return hitsColliderList(activeWorldColliders, wx, wz) || hitsColliderList(dynamicWorldColliders, wx, wz);
+}
+
 function isPointWalkable(state: KitchenGameState, gx: number, gz: number): boolean {
   // 1. Inside the 12x7 kitchen grid, solid station tiles always block movement
   if (gx >= 0 && gx < state.width && gz >= 0 && gz < state.height) {
@@ -470,26 +523,84 @@ function isPointWalkable(state: KitchenGameState, gx: number, gz: number): boole
   const wx = gx - state.width / 2;
   const wz = gz - state.height / 2;
 
-  // Outer explorable neighborhood bounds (spanning both streets + opposite pocket park!)
-  if (wx < -20.5 || wx > 17.5 || wz < -9.2 || wz > 18.2) return false;
+  // Outer explorable neighborhood bounds (aligned cleanly to sidewalks, buildings & park edges!)
+  if (wx < -18.2 || wx > 15.2 || wz < -8.6 || wz > 18.6) return false;
 
-  // Solid architectural walls & every indoor/outdoor prop collider!
+  // Solid architectural walls & every indoor/outdoor prop + NPC collider!
   if (hitsWorldCollider(wx, wz)) return false;
 
   return true;
 }
 
-function isWalkable(state: KitchenGameState, wx: number, wz: number): boolean {
+function isWalkable(state: KitchenGameState, gx: number, gz: number): boolean {
   const radius = 0.27;
+  // 8-point octagonal footprint gives silky-smooth circular/curved collision without square corner snags!
+  const diag = radius * 0.72;
   for (const [cx, cz] of [
-    [wx - radius, wz - radius],
-    [wx + radius, wz - radius],
-    [wx - radius, wz + radius],
-    [wx + radius, wz + radius],
+    [gx - radius, gz],
+    [gx + radius, gz],
+    [gx, gz - radius],
+    [gx, gz + radius],
+    [gx - diag, gz - diag],
+    [gx + diag, gz - diag],
+    [gx - diag, gz + diag],
+    [gx + diag, gz + diag],
   ]) {
     if (!isPointWalkable(state, cx, cz)) return false;
   }
   return true;
+}
+
+/**
+ * Smooth multi-direction collision resolver: tries full step, then axis-aligned slides,
+ * then tangential deflection angles so the chef glides effortlessly around circular
+ * tables, parasols, fountain rims, and curved glass walls without ever snagging.
+ */
+function resolveWalkableMove(
+  state: KitchenGameState,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+): [number, number, boolean] {
+  const tx = x + dx;
+  const tz = z + dz;
+  if (isWalkable(state, tx, tz)) return [tx, tz, false];
+
+  // Try pure X / pure Z slide first (crisp along kitchen counters & straight walls)
+  let outX = x;
+  let outZ = z;
+  let moved = false;
+  if (Math.abs(dx) > 1e-5 && isWalkable(state, tx, outZ)) {
+    outX = tx;
+    moved = true;
+  }
+  if (Math.abs(dz) > 1e-5 && isWalkable(state, outX, tz)) {
+    outZ = tz;
+    moved = true;
+  }
+  if (moved) return [outX, outZ, true];
+
+  // Curved / circular tangential deflection (±28°, ±52°, ±72°):
+  // Only slide tangentially when grazing an edge or curve (one side open, opposite blocked),
+  // so dead-center head-on impacts stop solidly instead of veering arbitrarily!
+  const stepLen = Math.hypot(dx, dz);
+  if (stepLen > 1e-5) {
+    const baseAng = Math.atan2(dz, dx);
+    for (const deg of [28, 52, 72]) {
+      const rad = (deg * Math.PI) / 180;
+      const scale = Math.max(0.45, Math.cos(rad));
+      const lx = x + Math.cos(baseAng + rad) * stepLen * scale;
+      const lz = z + Math.sin(baseAng + rad) * stepLen * scale;
+      const rx = x + Math.cos(baseAng - rad) * stepLen * scale;
+      const rz = z + Math.sin(baseAng - rad) * stepLen * scale;
+      const leftOk = isWalkable(state, lx, lz);
+      const rightOk = isWalkable(state, rx, rz);
+      if (leftOk && !rightOk) return [lx, lz, true];
+      if (rightOk && !leftOk) return [rx, rz, true];
+    }
+  }
+  return [x, z, true];
 }
 
 export function blenderTextureKey(progress: number): TextureSummary['key'] {
@@ -516,6 +627,15 @@ export function triggerDash(state: KitchenGameState): void {
     state.chef.actionBounce = 1;
     state.events.push({ type: 'dash', x: state.chef.x, z: state.chef.z, shake: 0.12 });
   }
+}
+
+/**
+ * Buffers a cozy responsive jump (with coyote-time & jump-buffering so hopping
+ * off sidewalk curbs or chaining hops feels effortless and Nintendo-crisp).
+ */
+export function triggerJump(state: KitchenGameState): void {
+  if (state.shiftOver) return;
+  state.chef.jumpBuffer = 0.13;
 }
 
 /**
@@ -1008,32 +1128,90 @@ export function stepKitchen(
 
   if (chef.dashCooldown > 0) chef.dashCooldown = Math.max(0, chef.dashCooldown - clampedDt);
   if (chef.dashTimer > 0) chef.dashTimer = Math.max(0, chef.dashTimer - clampedDt);
+  if (chef.landSquash > 0) chef.landSquash = Math.max(0, chef.landSquash - clampedDt * 5.2);
+  if (chef.jumpBuffer > 0) chef.jumpBuffer = Math.max(0, chef.jumpBuffer - clampedDt);
 
   const len = Math.hypot(mx, mz);
-  const speed = chef.dashTimer > 0 ? 10.2 : 5.3;
-  if (len > 0.01) {
-    const nx = mx / len;
-    const nz = mz / len;
-    chef.vx = nx * speed;
-    chef.vz = nz * speed;
-    // Smooth shortest-angle facing turn (unless first-person gaze locks facing)
-    if (input.lockFacing === undefined) {
-      const targetAng = Math.atan2(nx, nz);
-      let diff = targetAng - chef.facing;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      chef.facing += diff * Math.min(1, clampedDt * 16);
-    }
+  const topSpeed = chef.dashTimer > 0 ? 10.2 : 5.3;
+  const targetVx = len > 0.01 ? (mx / len) * topSpeed : 0;
+  const targetVz = len > 0.01 ? (mz / len) * topSpeed : 0;
 
-    chef.walkCycle += clampedDt * (chef.dashTimer > 0 ? 19 : 12);
-
-    const nextX = chef.x + chef.vx * clampedDt;
-    if (isWalkable(state, nextX, chef.z)) chef.x = nextX;
-    const nextZ = chef.z + chef.vz * clampedDt;
-    if (isWalkable(state, chef.x, nextZ)) chef.z = nextZ;
-  } else {
+  // Silky exponential acceleration & crisp braking (slightly lighter air control when jumping)
+  const accelRate = len > 0.01 ? (chef.grounded ? 26 : 15) : (chef.grounded ? 20 : 6);
+  const blend = 1 - Math.exp(-accelRate * clampedDt);
+  chef.vx += (targetVx - chef.vx) * blend;
+  chef.vz += (targetVz - chef.vz) * blend;
+  if (len <= 0.01 && Math.hypot(chef.vx, chef.vz) < 0.08) {
     chef.vx = 0;
     chef.vz = 0;
+  }
+
+  let turnDelta = 0;
+  if (len > 0.01 && input.lockFacing === undefined) {
+    const targetAng = Math.atan2(mx / len, mz / len);
+    let diff = targetAng - chef.facing;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    turnDelta = diff;
+    chef.facing += diff * Math.min(1, clampedDt * 16);
+  }
+  const targetBank = Math.max(-0.22, Math.min(0.22, turnDelta * 0.25));
+  chef.turnBank += (targetBank - chef.turnBank) * (1 - Math.exp(-12 * clampedDt));
+
+  const moveSpeed = Math.hypot(chef.vx, chef.vz);
+  if (moveSpeed > 0.04) {
+    const [newX, newZ] = resolveWalkableMove(state, chef.x, chef.z, chef.vx * clampedDt, chef.vz * clampedDt);
+    chef.x = newX;
+    chef.z = newZ;
+
+    if (chef.grounded) {
+      chef.walkCycle += clampedDt * (moveSpeed * 2.25);
+      const stepHalf = Math.floor(chef.walkCycle / Math.PI);
+      if (stepHalf > chef.lastStepHalf) {
+        chef.lastStepHalf = stepHalf;
+        state.events.push({ type: 'footstep', x: chef.x, z: chef.z });
+      }
+    }
+  }
+
+  // Vertical ground elevation, coyote time, buffered jump & gravity physics!
+  const wxNow = chef.x - state.width / 2;
+  const wzNow = chef.z - state.height / 2;
+  const groundY = getGroundHeight(wxNow, wzNow);
+
+  if (chef.grounded) {
+    chef.coyoteTimer = 0.11;
+    // Smoothly step down/up low street curbs (0.16m) when walking across sidewalks & crosswalks
+    const curbDiff = groundY - chef.y;
+    if (Math.abs(curbDiff) < 0.008) {
+      chef.y = groundY;
+    } else {
+      chef.y += curbDiff * (1 - Math.exp(-22 * clampedDt));
+    }
+  } else {
+    chef.coyoteTimer = Math.max(0, chef.coyoteTimer - clampedDt);
+  }
+
+  if (chef.jumpBuffer > 0 && (chef.grounded || chef.coyoteTimer > 0)) {
+    chef.vy = 5.45;
+    chef.grounded = false;
+    chef.coyoteTimer = 0;
+    chef.jumpBuffer = 0;
+    chef.landSquash = 0;
+    state.events.push({ type: 'jump', x: chef.x, z: chef.z });
+  }
+
+  if (!chef.grounded) {
+    chef.vy -= 17.2 * clampedDt;
+    chef.y += chef.vy * clampedDt;
+    if (chef.y <= groundY) {
+      const impact = Math.abs(chef.vy);
+      chef.y = groundY;
+      chef.vy = 0;
+      chef.grounded = true;
+      chef.landSquash = Math.min(1, impact / 5.4);
+      state.events.push({ type: 'chef_land', x: chef.x, z: chef.z, shake: impact > 4.2 ? 0.04 : 0 });
+    }
   }
 
   if (input.lockFacing !== undefined) {
