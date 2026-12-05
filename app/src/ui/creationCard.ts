@@ -231,48 +231,50 @@ export async function renderCreationPostcard(
   ctx.lineWidth = 2;
   ctx.strokeRect(26, 26, W - 52, H - 52);
 
-  // 2. Editorial Masthead + Bespoke Voxel Arch Emblem
+  // 2. Editorial Masthead + Monochrome Architectural Corner-C & Voxel Cube Monogram
   const today = new Date();
   const dateStr = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`;
   const noStr = `NO.${String(opts.creationNo).padStart(3, '0')}`;
 
-  // Miniature Arch & Voxel Coupe stamp
   ctx.save();
-  ctx.translate(56, 51);
-  const archGrad = ctx.createLinearGradient(0, 0, 28, 32);
-  archGrad.addColorStop(0, '#ffd5a6');
-  archGrad.addColorStop(0.55, '#f2a29b');
-  archGrad.addColorStop(1, '#5d4d5c');
+  ctx.translate(54, 52);
+  ctx.scale(0.5, 0.5);
+  ctx.strokeStyle = th.ink;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.8;
   ctx.beginPath();
-  ctx.moveTo(2, 16);
-  ctx.arc(15, 16, 13, Math.PI, 0);
-  ctx.lineTo(28, 30);
-  ctx.quadraticCurveTo(28, 33, 25, 33);
-  ctx.lineTo(5, 33);
-  ctx.quadraticCurveTo(2, 33, 2, 30);
+  ctx.arc(30.8, 32, 17, 0.21 * Math.PI, 1.79 * Math.PI);
+  ctx.stroke();
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(36, 24.5);
+  ctx.lineTo(43.8, 29);
+  ctx.lineTo(43.8, 38);
+  ctx.lineTo(36, 42.5);
+  ctx.lineTo(28.2, 38);
+  ctx.lineTo(28.2, 29);
   ctx.closePath();
-  ctx.fillStyle = archGrad;
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255, 248, 232, 0.92)';
-  ctx.fillRect(0, 16, 30, 1.5);
-  ctx.fillRect(9, 13, 12, 16);
-  ctx.fillStyle = '#f29b9b';
-  ctx.fillRect(10.5, 16, 9, 3.5);
-  ctx.fillStyle = '#f7c894';
-  ctx.fillRect(10.5, 20.5, 9, 3.5);
-  ctx.fillStyle = '#89ab81';
-  ctx.fillRect(10.5, 25, 9, 3);
+  ctx.stroke();
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  ctx.moveTo(28.2, 29);
+  ctx.lineTo(36, 33.5);
+  ctx.lineTo(43.8, 29);
+  ctx.moveTo(36, 33.5);
+  ctx.lineTo(36, 42.5);
+  ctx.stroke();
   ctx.restore();
 
   ctx.fillStyle = th.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 24px "Fraunces", "Noto Serif SC", Georgia, serif';
-  ctx.fillText('COOL Corner', 98, 68);
+  ctx.font = '600 24px "Fraunces", "Noto Serif SC", Georgia, serif';
+  ctx.fillText('COOL Corner', 92, 68);
 
   ctx.fillStyle = th.muted;
   ctx.font = '500 12px "Silkscreen", ui-monospace, monospace';
-  ctx.fillText('VOXEL COLD WORKSHOP', 284, 69);
+  ctx.fillText('VOXEL COLD WORKSHOP', 278, 69);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = th.muted;

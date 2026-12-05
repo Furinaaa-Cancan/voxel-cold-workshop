@@ -1,46 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="duskArch" x1="12" y1="6" x2="52" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffd5a6"/>
-      <stop offset="52%" stop-color="#f2a29b"/>
-      <stop offset="100%" stop-color="#5d4d5c"/>
-    </linearGradient>
-    <linearGradient id="sunGlow" x1="32" y1="12" x2="32" y2="36" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fff4d6"/>
-      <stop offset="100%" stop-color="#ffaa7a" stop-opacity="0.15"/>
-    </linearGradient>
-    <linearGradient id="cupGlass" x1="22" y1="26" x2="42" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fffaf2" stop-opacity="0.96"/>
-      <stop offset="100%" stop-color="#f5e7d5" stop-opacity="0.86"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Architectural Corner Arch Frame (echoing COOL Corner curved facade) -->
-  <path d="M12 31C12 17.745 20.954 9 32 9C43.046 9 52 17.745 52 31V51C52 53.761 49.761 56 47 56H17C14.239 56 12 53.761 12 51V31Z" fill="url(#duskArch)"/>
-  <path d="M14.5 31C14.5 19.2 22.3 11.5 32 11.5C41.7 11.5 49.5 19.2 49.5 31V50.5C49.5 52.157 48.157 53.5 46.5 53.5H17.5C15.843 53.5 14.5 52.157 14.5 50.5V31Z" stroke="#fff7eb" stroke-opacity="0.45" stroke-width="1.2"/>
-
-  <!-- Setting Sun Disc -->
-  <circle cx="32" cy="24" r="9.5" fill="url(#sunGlow)"/>
-
-  <!-- Cantilevered Architectural Eave Hairline -->
-  <rect x="8" y="31" width="48" height="2.2" rx="1.1" fill="#fff7eb" fill-opacity="0.82"/>
-
-  <!-- Isometric Stepped Voxel Straw -->
-  <path d="M36 14H40V18H37V27H33.5V16.5C33.5 15.12 34.62 14 36 14Z" fill="#fffaf0"/>
-
-  <!-- Voxel Milkshake Glass Silhouette -->
-  <path d="M21 26H43L40.5 48C40.25 50.1 38.5 51.5 36.4 51.5H27.6C25.5 51.5 23.75 50.1 23.5 48L21 26Z" fill="url(#cupGlass)"/>
-
-  <!-- Layered Voxel Fruit Cream & Sunset Swirl -->
-  <rect x="24" y="30" width="16" height="5" rx="1" fill="#f29b9b"/>
-  <rect x="24.8" y="36" width="14.4" height="5" rx="1" fill="#f7c894"/>
-  <rect x="25.6" y="42" width="12.8" height="5.5" rx="1" fill="#89ab81"/>
-
-  <!-- Voxel Berry & Ice Cube Crown -->
-  <rect x="24.5" y="21.5" width="5.5" height="5.5" rx="1" fill="#e86a76"/>
-  <rect x="25.6" y="22.5" width="2" height="2" fill="#ffd2d6"/>
-  <rect x="30.5" y="22.8" width="4.5" height="4.2" rx="0.8" fill="#ffffff" fill-opacity="0.9"/>
-
-  <!-- Four-Point Sunset Star Glint -->
-  <path d="M44.5 15.5L45.4 17.8L47.7 18.7L45.4 19.6L44.5 21.9L43.6 19.6L41.3 18.7L43.6 17.8L44.5 15.5Z" fill="#fff8e6"/>
+  <rect width="64" height="64" rx="16" fill="#231d24"/>
+  <rect x="3" y="3" width="58" height="58" rx="13.5" stroke="#fff4e6" stroke-opacity="0.16" stroke-width="1"/>
+  <!-- Architectural Curved Street-Corner 'C' -->
+  <path d="M44 21.5C40.9 17.5 36.2 15 30.8 15C21.5 15 14 22.6 14 32C14 41.4 21.5 49 30.8 49C36.2 49 40.9 46.5 44 42.5" stroke="#fff7ec" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Minimalist Isometric Voxel Cube nestled in the corner -->
+  <path d="M36 24.5L43.8 29V38L36 42.5L28.2 38V29L36 24.5Z" stroke="#f5cfa6" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M28.2 29L36 33.5L43.8 29M36 33.5V42.5" stroke="#f5cfa6" stroke-width="2" stroke-linejoin="round"/>
 </svg>

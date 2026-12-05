@@ -229,10 +229,10 @@ button {
 
 .brand-mark {
   display: block;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  filter: drop-shadow(0 2px 5px rgba(24, 16, 20, 0.2));
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+  opacity: 0.92;
 }
 
 .brand-pill strong {
@@ -822,37 +822,34 @@ body:not(.mood-golden) .title-overlay {
 }
 
 .title-emblem {
-  width: 56px;
-  height: 56px;
-  margin-bottom: 10px;
-  filter: drop-shadow(0 8px 22px rgba(28, 16, 20, 0.36)) drop-shadow(0 0 16px rgba(255, 214, 168, 0.28));
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.title-emblem:hover {
-  transform: translateY(-2px) scale(1.03);
+  width: 36px;
+  height: 36px;
+  margin-bottom: 8px;
+  color: #fff7ec;
+  filter: drop-shadow(0 3px 14px rgba(24, 14, 16, 0.42));
 }
 
 body:not(.mood-golden) .title-emblem {
-  filter: drop-shadow(0 6px 16px rgba(38, 52, 42, 0.16));
+  color: #21352a;
+  filter: none;
 }
 
 .game-logo {
   margin: 0;
   font-family: var(--display);
   font-variation-settings: 'SOFT' 100, 'WONK' 1, 'opsz' 72;
-  font-size: clamp(42px, 5.4vw, 68px);
-  font-weight: 700;
+  font-size: clamp(40px, 5vw, 62px);
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.045em;
   color: #fffaf2;
   text-shadow: 0 4px 28px rgba(24, 14, 16, 0.42);
 }
 
 .game-logo em {
   font-style: italic;
-  font-weight: 600;
-  color: #ffe3c2;
+  font-weight: 500;
+  color: #fae0c2;
 }
 
 body:not(.mood-golden) .game-logo {
@@ -861,46 +858,17 @@ body:not(.mood-golden) .game-logo {
 }
 
 body:not(.mood-golden) .game-logo em {
-  color: #5b7864;
-}
-
-.title-rule {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 148px;
-  margin: 12px 0 8px;
-}
-
-.title-rule span {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 236, 212, 0.65), transparent);
-}
-
-.title-rule i {
-  width: 4px;
-  height: 4px;
-  transform: rotate(45deg);
-  background: rgba(255, 236, 212, 0.82);
-}
-
-body:not(.mood-golden) .title-rule span {
-  background: linear-gradient(90deg, transparent, rgba(46, 66, 54, 0.34), transparent);
-}
-
-body:not(.mood-golden) .title-rule i {
-  background: rgba(46, 66, 54, 0.5);
+  color: #4f6b58;
 }
 
 .logo-sub {
-  margin-top: 0;
+  margin-top: 10px;
   font-family: var(--serif);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.52em;
-  padding-left: 0.52em;
-  color: rgba(255, 244, 230, 0.84);
+  letter-spacing: 0.56em;
+  padding-left: 0.56em;
+  color: rgba(255, 244, 230, 0.82);
   text-shadow: 0 2px 14px rgba(24, 14, 16, 0.35);
 }
 
