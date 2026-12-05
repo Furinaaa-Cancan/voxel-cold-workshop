@@ -428,6 +428,69 @@ def build_all():
         lf.rotation_euler = rot
     export_glb("potted_monstera.glb")
 
+    # 16. Sculpted Apothecary Beverage Dispenser Stand + Spigot + Lid
+    reset_scene()
+    p = palette()
+    build_fluted_cabinet(p)
+    add_cyl("DispStand", 0.25, 0.13, (0, 0, 0.965), p["oak"], verts=24, bevel=0.015)
+    add_cyl("DispGlass", 0.265, 0.52, (0, 0, 1.29), p["glass"], verts=24, bevel=0.02)
+    add_cyl("DispLid", 0.275, 0.065, (0, 0, 1.56), p["oak"], verts=24, bevel=0.015)
+    add_sphere("DispKnob", 0.055, (0, 0, 1.62), p["brass"], segs=16, rings=10)
+    add_cyl("SpigotNeck", 0.025, 0.14, (0, -0.29, 1.07), p["brass"], verts=14, bevel=0.005, rot=(math.pi / 2, 0, 0))
+    add_cyl("SpigotTip", 0.02, 0.08, (0, -0.35, 1.04), p["brass"], verts=12, bevel=0.004)
+    export_glb("dispenser_station.glb")
+
+    # 17. COOL CORNER Curved-Corner Architectural Pavilion Shell (back & left walls, thin eaves, wooden louvers, parapet)
+    reset_scene()
+    p = palette()
+    # Kitchen footprint is 11 x 8 -> X: [-5.5, 5.5], Blender Y: [-4.0, 4.0] (Note: Blender +Y maps to Three.js -Z!)
+    # So Back Wall (Three.js z = -4.16) is Blender y = +4.16; Left Wall (Three.js x = -5.66) is Blender x = -5.66!
+    # Smooth rounded corner column at (-5.66, +4.16)
+    add_cyl("CornerRound", 0.55, 2.82, (-5.35, 3.85, 1.41), p["plaster"], verts=28, bevel=0.03)
+    # Back plaster wall + raised COOL CORNER sign parapet
+    add_box("BackWallLow", (10.7, 0.26, 1.15), (0.25, 4.16, 0.575), p["plaster"], bevel=0.025)
+    add_box("BackWallLeft", (5.2, 0.26, 2.82), (-2.5, 4.16, 1.41), p["plaster"], bevel=0.03)
+    add_box("BackWallTop", (5.6, 0.26, 0.42), (2.8, 4.16, 2.61), p["plaster"], bevel=0.025)
+    # Warm blonde-oak vertical timber louver panel accent on back wall
+    for i in range(14):
+        lx = -4.65 + i * 0.16
+        add_box(f"Louver_{i}", (0.06, 0.08, 2.55), (lx, 4.02, 1.38), p["oak"], bevel=0.01)
+    # Slim oak window mullions on right half of back wall
+    for mx in (0.2, 1.5, 2.8, 4.1, 5.4):
+        add_box(f"WinMullion_{mx}", (0.06, 0.16, 1.52), (mx, 4.14, 1.88), p["oak_dark"], bevel=0.008)
+    add_box("WinSill", (5.3, 0.20, 0.07), (2.8, 4.14, 1.14), p["oak"], bevel=0.012)
+    add_box("WinGlass", (5.15, 0.05, 1.44), (2.8, 4.15, 1.88), p["glass"], bevel=0)
+
+    # Left glass storefront wall (transparent glazing + slim oak mullions + cream low wall)
+    add_box("LeftLowWall", (0.26, 7.6, 1.02), (-5.66, -0.05, 0.51), p["plaster"], bevel=0.025)
+    add_box("LeftGlass", (0.05, 7.2, 1.72), (-5.64, -0.05, 1.88), p["glass"], bevel=0)
+    for my in (-3.6, -1.8, 0.0, 1.8, 3.4):
+        add_box(f"LeftPost_{my}", (0.10, 0.08, 2.78), (-5.64, my, 1.40), p["oak_dark"], bevel=0.01)
+
+    # Iconic COOL CORNER Continuous Thin Cantilevered Roof Canopy + Blush Fascia Accent
+    add_box("CanopyBack", (12.6, 1.65, 0.22), (0.05, 3.65, 2.88), p["plaster"], bevel=0.04, segs=3)
+    add_box("CanopyLeft", (1.35, 8.9, 0.22), (-5.28, -0.25, 2.88), p["plaster"], bevel=0.04, segs=3)
+    add_box("BlushFasciaBack", (12.45, 0.06, 0.055), (0.05, 2.83, 2.76), p["blush"], bevel=0.01)
+    add_box("BlushFasciaLeft", (0.06, 8.75, 0.055), (-4.61, -0.25, 2.76), p["blush"], bevel=0.01)
+
+    # Raised sculptural parapet above the sign wall (like COOL CORNER image 01!)
+    add_box("ParapetSignWall", (4.2, 0.24, 0.65), (2.9, 3.85, 3.22), p["plaster"], bevel=0.04, segs=3)
+
+    # Rooftop garden planter strip along the canopy (COOL CORNER green roof signature!)
+    add_box("RoofPlanter", (6.4, 0.95, 0.22), (-1.4, 3.85, 3.08), p["plaster_warm"], bevel=0.03)
+    for i in range(11):
+        gx = -4.2 + i * 0.56
+        mat = p["leaf1"] if i % 3 == 0 else p["leaf2"] if i % 3 == 1 else p["leaf3"]
+        add_sphere(f"RoofBush_{i}", 0.32, (gx, 3.85 + (i % 2 - 0.5) * 0.14, 3.30 + (i % 2) * 0.06), mat, scale=(1.1, 0.9, 0.72), segs=12, rings=8)
+
+    # Floating oak display shelf on back wall with ceramic mugs & glass jars
+    add_box("WallShelf", (2.6, 0.28, 0.055), (-1.4, 3.92, 1.38), p["oak"], bevel=0.012)
+    for idx, sx in enumerate([-2.3, -1.85, -1.35, -0.85, -0.45]):
+        mat = p["blush_soft"] if idx % 2 == 0 else p["ceramic"]
+        add_cyl(f"ShelfJar_{idx}", 0.09, 0.22 + (idx % 2) * 0.06, (sx, 3.92, 1.52 + (idx % 2) * 0.03), mat, verts=16, bevel=0.015)
+
+    export_glb("cool_corner_shell.glb")
+
 
 if __name__ == "__main__":
     build_all()

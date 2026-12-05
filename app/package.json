@@ -6,6 +6,8 @@
   "description": "Interactive 3D voxel fruit milkshake simulation lab powered by 456 open-source fruit GLB models.",
   "scripts": {
     "prepare:atlas": "node scripts/prepare-atlas.mjs",
+    "blender:assets": "/Applications/Blender.app/Contents/MacOS/Blender --background --python scripts/build-blender-assets.py",
+    "tripo:assets": "node scripts/tripo-upgrade.mjs",
     "dev": "vite",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/simulation/engine.test.ts src/game/orders.test.ts src/game/kitchenSim.test.ts",

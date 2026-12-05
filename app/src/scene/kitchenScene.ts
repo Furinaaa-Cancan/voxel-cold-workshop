@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadNormalizedFruitModel } from '../catalog/atlas.js';
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.js';
 import {
@@ -308,6 +309,7 @@ export class KitchenScene {
   private camOrbit = 0;
   private camZoom = 1;
   private shakeIntensity = 0;
+  private titleShowcase = false;
 
   constructor(host: HTMLElement, atlas: AtlasIndex) {
     this.host = host;
@@ -333,8 +335,14 @@ export class KitchenScene {
     this.host.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#eef4f6');
-    this.scene.fog = new THREE.Fog('#eef4f6', 32, 68);
+    this.scene.background = new THREE.Color('#eaf2f6');
+    this.scene.fog = new THREE.Fog('#eaf2f6', 34, 72);
+
+    // Studio RoomEnvironment IBL -> gleaming brass faucets, clear glass carafes, glossy marble!
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.58;
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(26, 1, 0.5, 140);
 
@@ -460,7 +468,7 @@ export class KitchenScene {
       } else if (tile.kind === 'chop') {
         this.buildChopStation(station, `${tile.x},${tile.z}`);
       } else if (tile.kind === 'dispenser' && tile.baseId) {
-        this.buildDispenser(station, tile.baseId);
+        this.buildDispenser(station, tile.baseId, tile.x === GRID_W - 1 ? -Math.PI / 2 : 0);
       } else if (tile.kind === 'blender') {
         this.buildBlender(station, `${tile.x},${tile.z}`);
       } else if (tile.kind === 'cups') {
@@ -504,39 +512,20 @@ export class KitchenScene {
     // Shop foundation plinth & thin cream architectural base rim
     env.add(makeBox(GRID_W + 0.5, 0.14, GRID_H + 0.5, '#f6f1e7', { y: -0.11, castShadow: false }));
 
-    // ---- BACK ARCHITECTURAL WALL (Cream Plaster + Blonde Oak Trim + COOL CORNER Sign + Glass Window) ----
-    const backZ = -GRID_H / 2 - 0.16;
-    // Lower wainscoting in warm cream plaster
-    env.add(makeBox(GRID_W + 0.4, 2.75, 0.24, '#faf5ec', { x: 0, y: 1.37, z: backZ, roughness: 0.88 }));
-    // Continuous thin architectural roof canopy fascia (Cool Corner signature horizontal eaves!)
-    env.add(makeBox(GRID_W + 1.3, 0.22, 1.35, '#fbf7f0', { x: 0.1, y: 2.86, z: backZ + 0.42, roughness: 0.78 }));
-    // Soft blush-pink accent trim under the canopy edge
-    env.add(makeBox(GRID_W + 1.32, 0.06, 0.08, '#f1bab6', { x: 0.1, y: 2.74, z: backZ + 1.07, castShadow: false }));
+    // ---- BLENDER-SCULPTED COOL CORNER CURVED-CORNER PAVILION SHELL ----
+    attachBlenderProp(env, 'cool_corner_shell.glb');
 
-    // COOL CORNER Sign Board mounted on back plaster wall
-    const signMat = new THREE.MeshStandardMaterial({ map: this.menuSignTex, roughness: 0.65 });
+    // COOL CORNER Sign Board mounted cleanly on back plaster wall
+    const backZ = -GRID_H / 2 - 0.16;
+    const signMat = new THREE.MeshStandardMaterial({ map: this.menuSignTex, roughness: 0.55 });
     const signMesh = new THREE.Mesh(BOX_GEO, signMat);
-    signMesh.scale.set(3.5, 1.05, 0.08);
-    signMesh.position.set(-1.3, 1.92, backZ + 0.15);
+    signMesh.scale.set(3.4, 1.02, 0.08);
+    signMesh.position.set(-1.35, 2.02, backZ + 0.17);
     env.add(signMesh);
 
-    // Tall sunlit cafe window on right half of back wall
-    env.add(makeBox(3.4, 1.48, 0.14, '#d9eef8', { x: 2.6, y: 1.88, z: backZ + 0.08, transparent: true, opacity: 0.52, roughness: 0.15 }));
-    // Slim blonde-oak window mullions
-    for (const dx of [-1.7, -0.55, 0.55, 1.7]) {
-      env.add(makeBox(0.06, 1.52, 0.18, '#d8bc95', { x: 2.6 + dx, y: 1.88, z: backZ + 0.09 }));
-    }
-    env.add(makeBox(3.46, 0.07, 0.18, '#d8bc95', { x: 2.6, y: 1.14, z: backZ + 0.09 }));
-    env.add(makeBox(3.46, 0.07, 0.18, '#d8bc95', { x: 2.6, y: 2.62, z: backZ + 0.09 }));
-
-    // ---- LEFT GLASS STOREFRONT WALL (Transparent Floor-to-Ceiling Cool Corner Glazing) ----
-    const leftX = -GRID_W / 2 - 0.16;
-    env.add(makeBox(0.24, 1.05, GRID_H + 0.2, '#faf5ec', { x: leftX, y: 0.52, z: 0 }));
-    env.add(makeBox(0.1, 1.72, GRID_H - 0.4, '#ddf0f8', { x: leftX + 0.02, y: 1.9, z: 0, transparent: true, opacity: 0.24, roughness: 0.1 }));
-    env.add(makeBox(0.42, 0.22, GRID_H + 0.9, '#fbf7f0', { x: leftX + 0.1, y: 2.86, z: 0.1 }));
-    for (let z = -3; z <= 3; z += 2) {
-      env.add(makeBox(0.08, 2.75, 0.08, '#d8bc95', { x: leftX + 0.04, y: 1.38, z }));
-    }
+    // Soft minimalist neighboring urban street corner massing (gives real Cool Corner neighborhood depth!)
+    env.add(makeBox(8.0, 7.5, 6.0, '#f3efe8', { x: -12.8, y: 3.55, z: -7.2, roughness: 0.92, castShadow: false }));
+    env.add(makeBox(7.2, 6.2, 5.4, '#f6f1e9', { x: 12.6, y: 2.9, z: -8.0, roughness: 0.92, castShadow: false }));
 
     // ---- HANGING WARM BRASS GLOBE PENDANT LAMPS (over the bar & serving pass) ----
     const lampPositions: Array<[number, number]> = [
@@ -688,16 +677,10 @@ export class KitchenScene {
     this.chopKnives.set(key, knife);
   }
 
-  private buildDispenser(parent: THREE.Group, baseId: BaseLiquidId): void {
+  private buildDispenser(parent: THREE.Group, baseId: BaseLiquidId, rotY = 0): void {
     const base = BASE_LIQUIDS[baseId];
-    attachBlenderProp(parent, 'cabinet_counter.glb');
-    parent.add(makeCyl(0.25, 0.12, '#e5d4b8', { y: 0.96 }));
-    parent.add(makeCyl(0.23, 0.46, base.color, { y: 1.26, roughness: 0.4 }));
-    parent.add(makeCyl(0.26, 0.52, '#e6f4f7', { y: 1.26, transparent: true, opacity: 0.28, roughness: 0.1 }));
-    const lidCol = baseId === 'yogurt' ? '#f2b8b5' : baseId === 'ice' ? '#a5d6e6' : '#d8bc95';
-    parent.add(makeCyl(0.27, 0.065, lidCol, { y: 1.54 }));
-    parent.add(makeCyl(0.055, 0.06, '#dfbf78', { y: 1.6, metalness: 0.5 }));
-    parent.add(makeBox(0.05, 0.05, 0.14, '#dfbf78', { y: 1.05, z: 0.26, metalness: 0.5 }));
+    attachBlenderProp(parent, 'dispenser_station.glb', { rotY });
+    parent.add(makeCyl(0.225, 0.44, base.color, { y: 1.28, roughness: 0.35 }));
   }
 
   private buildBlender(parent: THREE.Group, key: string): void {
@@ -1289,17 +1272,21 @@ export class KitchenScene {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const syShake = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetX = cx * 0.22;
-    const targetZ = cz * 0.16 + 0.15;
-    const baseDist = (this.width / Math.max(1, this.height) < 1.1 ? 23.5 : 19.6) * this.camZoom;
-    const az = this.camOrbit;
+    const targetX = this.titleShowcase ? 0 : cx * 0.22;
+    const targetZ = this.titleShowcase ? 0.2 : cz * 0.16 + 0.15;
+    const baseDist = (this.width / Math.max(1, this.height) < 1.1 ? 23.5 : 19.6) * (this.titleShowcase ? 1.12 : this.camZoom);
+    const az = this.titleShowcase ? Math.sin(nowSec * 0.28) * 0.32 : this.camOrbit;
     this.camera.position.set(
       targetX + Math.sin(az) * baseDist * 0.72 + sx,
-      14.2 * this.camZoom + syShake,
+      (this.titleShowcase ? 12.6 : 14.2 * this.camZoom) + syShake,
       targetZ + Math.cos(az) * baseDist * 0.72,
     );
-    this.camera.lookAt(targetX, 0.5, targetZ);
+    this.camera.lookAt(targetX, 0.6, targetZ);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  setTitleShowcase(on: boolean): void {
+    this.titleShowcase = on;
   }
 
   setHoveredTile(tile: { x: number; z: number } | null): void {

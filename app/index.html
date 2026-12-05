@@ -56,13 +56,39 @@
     </div>
   </footer>
 
-  <!-- 456-FRUIT CRATE STOCKING & CODEX MODAL -->
+  <!-- TITLE / LANDING OVERLAY OVER LIVE ORBITING 3D COOL CORNER -->
+  <div id="title-overlay" class="title-overlay">
+    <div class="title-card">
+      <div class="title-badge">
+        <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span id="title-eyebrow">COOL CORNER · 456 VOXEL FRUITS</span>
+      </div>
+      <h1 id="title-heading">街角冷饮工坊</h1>
+      <p id="title-desc">一座由 456 款开源 3D 体素水果驱动的胡闹厨房式冷饮平台。跑动、切果、隔空抛投、双搅拌机并行出杯，或自由检视全部 75 类水果模型。</p>
+      <div class="flow-ribbon" id="flow-ribbon">
+        <span><b>01</b><small>货架取果</small></span>
+        <i>→</i>
+        <span><b>02</b><small>案板切块</small></span>
+        <i>→</i>
+        <span><b>03</b><small>投料搅打</small></span>
+        <i>→</i>
+        <span><b>04</b><small>装杯出餐</small></span>
+      </div>
+      <div class="title-actions">
+        <button id="start-rush" class="pad-btn primary" type="button">开始营业狂潮</button>
+        <button id="start-free" class="pad-btn" type="button">自由厨房</button>
+        <button id="start-atlas" class="pad-btn" type="button">456 水果 3D 图鉴</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 456-FRUIT CRATE STOCKING & 3D ATLAS INSPECTOR MODAL -->
   <div id="crates-modal" class="modal-backdrop" hidden>
-    <div class="modal-sheet">
+    <div class="modal-sheet modal-wide">
       <div class="modal-head">
         <div>
-          <span class="eyebrow" id="modal-eyebrow">456-FRUIT ATLAS · 75 FAMILIES</span>
-          <h2 id="modal-title">配置厨房 4 个水果货架</h2>
+          <span class="eyebrow" id="modal-eyebrow">456-FRUIT ATLAS · 75 FAMILIES · CC BY 4.0</span>
+          <h2 id="modal-title">456 水果 3D 图鉴与厨房货架</h2>
         </div>
         <div class="modal-head-right">
           <span id="codex-badge" class="codex-tag">图鉴已解锁 0 / 75</span>
@@ -73,11 +99,30 @@
 
       <div id="crate-slots" class="crate-slots"></div>
 
-      <div class="atlas-toolbar">
-        <input id="atlas-search" type="search" placeholder="搜索 456 款水果（如 榴莲、草莓、蓝莓、ST-01）…" autocomplete="off" />
-        <div id="atlas-families" class="atlas-families"></div>
+      <div class="atlas-split">
+        <div class="atlas-left">
+          <div class="atlas-toolbar">
+            <input id="atlas-search" type="search" placeholder="搜索 456 款水果（如 榴莲、草莓、蓝莓、ST-01）…" autocomplete="off" />
+            <div id="atlas-families" class="atlas-families"></div>
+          </div>
+          <div id="atlas-grid" class="atlas-grid"></div>
+        </div>
+
+        <aside class="inspector-card" aria-label="3D Fruit Inspector">
+          <div id="inspector-canvas" class="inspector-canvas"></div>
+          <div class="inspector-info">
+            <span id="insp-id" class="eyebrow">ST-01</span>
+            <h3 id="insp-name">Florida Brilliance</h3>
+            <p id="insp-sci" class="insp-sci">Fragaria × ananassa</p>
+            <p id="insp-note" class="insp-note"></p>
+            <div id="insp-swatches" class="insp-swatches"></div>
+            <div class="inspector-actions">
+              <button id="insp-stock-btn" class="pad-btn primary" type="button">上架到当前货架</button>
+              <a id="insp-dl-btn" class="hud-btn" href="#" download>GLB ↓</a>
+            </div>
+          </div>
+        </aside>
       </div>
-      <div id="atlas-grid" class="atlas-grid"></div>
     </div>
   </div>
 

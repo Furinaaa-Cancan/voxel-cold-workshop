@@ -122,6 +122,8 @@ declare module 'three' {
   export class Group extends Object3D {}
   export class Scene extends Object3D {
     background: Color | null;
+    environment: Texture | null;
+    environmentIntensity: number;
     fog: Fog | null;
   }
   export class Camera extends Object3D {}
@@ -184,6 +186,11 @@ declare module 'three' {
     render(scene: Scene, camera: Camera): void;
     dispose(): void;
   }
+  export class PMREMGenerator {
+    constructor(renderer: WebGLRenderer);
+    fromScene(scene: Scene, sigma?: number): { texture: Texture; dispose(): void };
+    dispose(): void;
+  }
   export const SRGBColorSpace: string;
   export const PCFSoftShadowMap: number;
   export const ACESFilmicToneMapping: number;
@@ -193,6 +200,11 @@ declare module 'three' {
   export const REVISION: string;
   const _default: Record<string, unknown>;
   export default _default;
+}
+
+declare module 'three/examples/jsm/environments/RoomEnvironment.js' {
+  import type { Scene } from 'three';
+  export class RoomEnvironment extends Scene {}
 }
 
 declare module 'three/examples/jsm/loaders/GLTFLoader.js' {

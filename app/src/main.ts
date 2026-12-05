@@ -18,8 +18,10 @@ import {
 } from './game/kitchenSim.js';
 import { loadProgress, saveProgress } from './game/orders.js';
 import { KitchenScene } from './scene/kitchenScene.js';
+import { FruitInspectorViewer } from './scene/fruitPreview.js';
 import { WorkbenchSynth } from './audio/synth.js';
 import { detectLocale } from './i18n/translations.js';
+import { modelUrl } from './catalog/atlas.js';
 import type { AtlasIndex, BaseLiquidId, Locale, TextureSummary } from './types.js';
 
 function el<T extends Element = HTMLElement>(id: string): T {
@@ -55,6 +57,9 @@ async function boot(): Promise<void> {
   let searchQuery = '';
   let famFilter = 'all';
   let hoveredTile: { x: number; z: number } | null = null;
+  let inspectedFruitId = game.crateFruits[0];
+  let inspector: FruitInspectorViewer | null = null;
+  let onTitleScreen = true;
 
   const synth = new WorkbenchSynth();
   let soundOn = true;
@@ -65,6 +70,7 @@ async function boot(): Promise<void> {
   const host = el('canvas-host');
   const scene = new KitchenScene(host, atlas);
   scene.buildRoom(game);
+  scene.setTitleShowcase(true);
 
   const worldOverlay = el('world-overlay');
   const floatPops = el('float-pops');
@@ -130,7 +136,15 @@ async function boot(): Promise<void> {
     el('lbl-throw').textContent = zh() ? '抛扔' : 'Throw';
     el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
-    el('modal-title').textContent = zh() ? '配置厨房 4 个水果货架' : 'Stock Your 4 Kitchen Fruit Crates';
+    el('modal-title').textContent = zh() ? '456 水果 3D 图鉴与厨房货架' : '456 Fruit 3D Atlas & Kitchen Crates';
+    el('title-heading').textContent = zh() ? 'COOL CORNER · 街角冷饮工坊' : 'COOL CORNER · Cold Kitchen';
+    el('title-desc').textContent = zh()
+      ? '一座由 456 款开源 3D 体素水果驱动的胡闹厨房式冷饮平台。跑动、切果、隔空抛投、双搅拌机并行出杯，或自由检视全部 75 类水果模型。'
+      : 'An Overcooked-style 3D cold-drink kitchen powered by 456 open-source CC BY 4.0 voxel fruit models across 75 families.';
+    el('start-rush').textContent = zh() ? '开始营业狂潮' : 'Start Kitchen Rush';
+    el('start-free').textContent = zh() ? '自由厨房' : 'Free Kitchen';
+    el('start-atlas').textContent = zh() ? '456 水果 3D 图鉴' : '3D Fruit Atlas';
+    el('insp-stock-btn').textContent = zh() ? `上架到货架 0${activeCrateSlot + 1}` : `Stock Crate 0${activeCrateSlot + 1}`;
     el('random-crates-btn').textContent = zh() ? '随机换货' : 'Random 4';
     el('crates-close').textContent = zh() ? '完成 ×' : 'Done ×';
     el<HTMLInputElement>('atlas-search').placeholder = zh()
@@ -363,13 +377,64 @@ async function boot(): Promise<void> {
     el('atlas-grid').querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
       b.addEventListener('click', () => {
         const picked = b.dataset.pick!;
-        setCrateFruit(game, activeCrateSlot, picked);
-        scene.syncCrates(game.crateFruits);
-        activeCrateSlot = (activeCrateSlot + 1) % 4;
-        renderCratesModal();
-        showToast(zh() ? `已上架「${fruitShortName(picked)}」` : `Stocked ${fruitShortName(picked)}`);
+        inspectFruit(picked);
+      });
+      b.addEventListener('dblclick', () => {
+        const picked = b.dataset.pick!;
+        stockFruitToActiveSlot(picked);
       });
     });
+
+    renderInspectorInfo();
+  }
+
+  function ensureInspector(): void {
+    if (!inspector) {
+      inspector = new FruitInspectorViewer(el('inspector-canvas'));
+    }
+    inspector.resize();
+    void inspector.showFruit(inspectedFruitId);
+  }
+
+  function inspectFruit(fruitId: string): void {
+    inspectedFruitId = fruitId;
+    renderInspectorInfo();
+    if (inspector) void inspector.showFruit(fruitId);
+  }
+
+  function renderInspectorInfo(): void {
+    const f = fruitMap.get(inspectedFruitId);
+    if (!f) return;
+    const fam = familyMap.get(f.family);
+    el('insp-id').textContent = `${f.id.split('_')[0]} · ${zh() ? fam?.zh ?? f.family : fam?.en ?? f.family}`;
+    el('insp-name').textContent = f.name;
+    el('insp-sci').textContent = fam?.scientific ?? '';
+    el('insp-note').textContent = f.note;
+    el('insp-swatches').innerHTML = [...f.skin.slice(0, 2), ...f.flesh.slice(0, 2)]
+      .map((c) => `<i style="background:${c}" title="${c}"></i>`)
+      .join('');
+    el('insp-stock-btn').textContent = zh()
+      ? `上架到货架 0${activeCrateSlot + 1}`
+      : `Stock Crate 0${activeCrateSlot + 1}`;
+    const dl = el<HTMLAnchorElement>('insp-dl-btn');
+    dl.href = modelUrl(f.id);
+    dl.download = `${f.id}.glb`;
+  }
+
+  function stockFruitToActiveSlot(fruitId: string): void {
+    setCrateFruit(game, activeCrateSlot, fruitId);
+    scene.syncCrates(game.crateFruits);
+    activeCrateSlot = (activeCrateSlot + 1) % 4;
+    renderCratesModal();
+    showToast(zh() ? `已上架「${fruitShortName(fruitId)}」` : `Stocked ${fruitShortName(fruitId)}`);
+  }
+
+  function enterGameFromTitle(nextMode: 'rush' | 'free'): void {
+    unlockAudio();
+    onTitleScreen = false;
+    el('title-overlay').hidden = true;
+    scene.setTitleShowcase(false);
+    restartGame(nextMode);
   }
 
   function restartGame(nextMode: 'rush' | 'free'): void {
@@ -481,6 +546,16 @@ async function boot(): Promise<void> {
   el('crates-btn').addEventListener('click', () => {
     el('crates-modal').hidden = false;
     renderCratesModal();
+    ensureInspector();
+  });
+  el('insp-stock-btn').addEventListener('click', () => stockFruitToActiveSlot(inspectedFruitId));
+  el('start-rush').addEventListener('click', () => enterGameFromTitle('rush'));
+  el('start-free').addEventListener('click', () => enterGameFromTitle('free'));
+  el('start-atlas').addEventListener('click', () => {
+    enterGameFromTitle('free');
+    el('crates-modal').hidden = false;
+    renderCratesModal();
+    ensureInspector();
   });
   el('crates-close').addEventListener('click', () => {
     el('crates-modal').hidden = true;
@@ -533,7 +608,7 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
 
-    const modalOpen = !el('crates-modal').hidden || !el('shift-modal').hidden;
+    const modalOpen = onTitleScreen || !el('crates-modal').hidden || !el('shift-modal').hidden;
     if (!modalOpen && !game.shiftOver) {
       let moveX = 0;
       let moveZ = 0;
