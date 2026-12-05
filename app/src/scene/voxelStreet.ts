@@ -211,6 +211,7 @@ function buildVoxelNeighborBuilding(
   d: number,
   warmTone: boolean,
   awningColor: 'blush' | 'sage',
+  windowMat: THREE.MeshStandardMaterial,
 ): THREE.Group {
   const g = new THREE.Group();
   const u = 0.24;
@@ -231,8 +232,13 @@ function buildVoxelNeighborBuilding(
     L.set(ix, Math.round(2.65 / u), Math.round((d / 2 + 0.24) / u), stripe, undefined, true);
     L.set(ix, Math.round(2.48 / u), Math.round((d / 2 + 0.46) / u), stripe, undefined, true);
   }
-  // Shopfront ground window glass
-  L.fillBox(0, 1.45, d / 2 - 0.04, w * 0.72, 1.65, 0.20, P.windowGlass, { overwrite: true });
+
+  // Separate glowing-capable window panes (cool sky-blue in Daylight, warm glowing amber in Golden Dusk!)
+  const winGeo = new THREE.BoxGeometry(1, 1, 1);
+  const groundWin = new THREE.Mesh(winGeo, windowMat);
+  groundWin.scale.set(w * 0.72, 1.65, 0.16);
+  groundWin.position.set(0, 1.45, d / 2 + 0.02);
+  g.add(groundWin);
 
   // Upper-floor gridded recessed windows with timber frames & tiny planter sills!
   const cols = Math.max(2, Math.floor((w - 1.2) / 1.8));
@@ -241,7 +247,10 @@ function buildVoxelNeighborBuilding(
     const wy = 4.5 + r * 2.35;
     for (let c = 0; c < cols; c++) {
       const wx = -((cols - 1) * 1.7) / 2 + c * 1.7;
-      L.fillBox(wx, wy, d / 2 - 0.04, 0.96, 1.44, 0.20, P.windowGlass, { overwrite: true });
+      const pane = new THREE.Mesh(winGeo, windowMat);
+      pane.scale.set(0.96, 1.42, 0.16);
+      pane.position.set(wx, wy, d / 2 + 0.02);
+      g.add(pane);
       L.fillBox(wx, wy - 0.82, d / 2 + 0.12, 1.15, 0.18, 0.28, P.wall, { overwrite: true });
       if ((r + c) % 2 === 0) {
         L.fillBox(wx, wy - 0.58, d / 2 + 0.16, 0.65, 0.24, 0.20, P.grass, { overwrite: true });
@@ -292,6 +301,8 @@ export interface StreetEnvironmentResult {
   group: THREE.Group;
   streetLights: THREE.PointLight[];
   colliders: WorldCollider[];
+  swayNodes: THREE.Object3D[];
+  duskWindowMat: THREE.MeshStandardMaterial;
 }
 
 /**
@@ -311,6 +322,14 @@ export function buildCoolCornerStreetWorld(
   group.name = 'cool_corner_street_world';
   const streetLights: THREE.PointLight[] = [];
   const colliders: WorldCollider[] = [];
+  const swayNodes: THREE.Object3D[] = [];
+  const duskWindowMat = new THREE.MeshStandardMaterial({
+    color: '#bcd4dc',
+    roughness: 0.45,
+    metalness: 0.05,
+    emissive: new THREE.Color('#ffcf8a'),
+    emissiveIntensity: 0.0,
+  });
 
   // ---- 1. WIDE SUNLIT URBAN ASPHALT & ROUNDED-CORNER LIMESTONE SIDEWALK ----
   const roadGeo = new THREE.BoxGeometry(74, 0.28, 62);
@@ -525,6 +544,7 @@ export function buildCoolCornerStreetWorld(
     const tree = buildVoxelStreetTree(th, seed);
     tree.position.set(tx, 0.32, tz);
     group.add(pit, tree);
+    swayNodes.push(tree);
     colliders.push({ kind: 'box', cx: tx, cz: tz, hw: 0.72, hd: 0.72 });
   }
 
@@ -586,7 +606,7 @@ export function buildCoolCornerStreetWorld(
     [-20.6, 7.2, 7.2, 10.4, 4.6, false, 'sage', Math.PI / 2],
   ];
   for (const [nx, nz, nw, nh, nd, warm, awn, rotY] of neighbors) {
-    const b = buildVoxelNeighborBuilding(nw, nh, nd, warm, awn);
+    const b = buildVoxelNeighborBuilding(nw, nh, nd, warm, awn, duskWindowMat);
     b.position.set(nx, -0.14, nz);
     b.rotation.y = rotY;
     group.add(b);
@@ -600,5 +620,5 @@ export function buildCoolCornerStreetWorld(
     });
   }
 
-  return { group, streetLights, colliders };
+  return { group, streetLights, colliders, swayNodes, duskWindowMat };
 }

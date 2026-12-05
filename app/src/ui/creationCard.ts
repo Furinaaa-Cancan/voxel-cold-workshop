@@ -3,6 +3,82 @@ import { encodeQR } from '../engine/qr.ts';
 import { BASE_LIQUIDS, encodeMixToParams } from '../simulation/engine.ts';
 import type { AtlasIndex, Locale, MixConfig, SimulationResult } from '../types.ts';
 
+export type PostcardTheme = 'cream' | 'sage' | 'rose' | 'espresso';
+
+export interface SavedCreationRecord {
+  id: string;
+  no: number;
+  title: string;
+  author: string;
+  config: MixConfig;
+  colors: string[];
+  garnishColor: string;
+  createdAt: number;
+}
+
+const GALLERY_KEY = 'cool-corner-creations-v1';
+
+export function loadSavedCreations(): SavedCreationRecord[] {
+  try {
+    const raw = window.localStorage?.getItem(GALLERY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCreationRecord(record: SavedCreationRecord): SavedCreationRecord[] {
+  const list = [record, ...loadSavedCreations().filter((r) => r.id !== record.id)].slice(0, 24);
+  try {
+    window.localStorage?.setItem(GALLERY_KEY, JSON.stringify(list));
+  } catch {}
+  return list;
+}
+
+const POSTCARD_THEMES: Record<
+  PostcardTheme,
+  { bg: string; ink: string; sub: string; muted: string; line: string; chipBg: string; radarStroke: string }
+> = {
+  cream: {
+    bg: '#faf5ec',
+    ink: '#25362c',
+    sub: '#48584d',
+    muted: '#7c8a7e',
+    line: 'rgba(54, 79, 62, 0.16)',
+    chipBg: '#f1eadc',
+    radarStroke: 'rgba(54, 79, 62, 0.16)',
+  },
+  sage: {
+    bg: '#eef4eb',
+    ink: '#1f3629',
+    sub: '#3f5747',
+    muted: '#6c8272',
+    line: 'rgba(42, 74, 54, 0.16)',
+    chipBg: '#e1ebd9',
+    radarStroke: 'rgba(42, 74, 54, 0.16)',
+  },
+  rose: {
+    bg: '#fbf1ef',
+    ink: '#3a282a',
+    sub: '#654a4d',
+    muted: '#96787b',
+    line: 'rgba(110, 62, 66, 0.16)',
+    chipBg: '#f4e3df',
+    radarStroke: 'rgba(110, 62, 66, 0.16)',
+  },
+  espresso: {
+    bg: '#23201e',
+    ink: '#fbf4e8',
+    sub: '#ded3c3',
+    muted: '#a49889',
+    line: 'rgba(250, 236, 214, 0.18)',
+    chipBg: '#322d29',
+    radarStroke: 'rgba(250, 236, 214, 0.22)',
+  },
+};
+
 export interface CreationCardOptions {
   atlas: AtlasIndex;
   config: MixConfig;
@@ -12,6 +88,7 @@ export interface CreationCardOptions {
   customTitle: string;
   author: string;
   creationNo: number;
+  theme?: PostcardTheme;
 }
 
 export function buildShareableRecipeUrl(
@@ -70,6 +147,7 @@ function drawFlavorRadar(
   radius: number,
   sim: SimulationResult,
   zh: boolean,
+  palette: { radarStroke: string; sub: string },
 ): void {
   const axes: Array<[string, number]> = [
     [zh ? '甜度' : 'SWEET', sim.flavor.sweet],
@@ -80,7 +158,7 @@ function drawFlavorRadar(
   ];
 
   // Concentric pentagon guides
-  ctx.strokeStyle = 'rgba(54, 79, 62, 0.14)';
+  ctx.strokeStyle = palette.radarStroke;
   ctx.lineWidth = 1.5;
   for (const ring of [0.35, 0.68, 1.0]) {
     ctx.beginPath();
@@ -96,8 +174,8 @@ function drawFlavorRadar(
   }
 
   // Axis spokes & labels
-  ctx.fillStyle = '#5a6a5e';
-  ctx.font = '600 17px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.fillStyle = palette.sub;
+  ctx.font = '600 16px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   axes.forEach(([label], idx) => {
@@ -144,11 +222,12 @@ export async function renderCreationPostcard(
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const zh = opts.locale === 'zh';
+  const th = POSTCARD_THEMES[opts.theme ?? 'cream'];
 
-  // 1. Warm archival paper base + hairline museum frame
-  ctx.fillStyle = '#faf5ec';
+  // 1. Curated Archival Paper Base + Hairline Museum Frame
+  ctx.fillStyle = th.bg;
   ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(54, 79, 62, 0.16)';
+  ctx.strokeStyle = th.line;
   ctx.lineWidth = 2;
   ctx.strokeRect(26, 26, W - 52, H - 52);
 
@@ -157,18 +236,18 @@ export async function renderCreationPostcard(
   const dateStr = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`;
   const noStr = `NO.${String(opts.creationNo).padStart(3, '0')}`;
 
-  ctx.fillStyle = '#25362c';
+  ctx.fillStyle = th.ink;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = '700 24px "Fraunces", "Noto Serif SC", Georgia, serif';
   ctx.fillText('COOL Corner', 56, 68);
 
-  ctx.fillStyle = '#8b9687';
+  ctx.fillStyle = th.muted;
   ctx.font = '500 13px "Silkscreen", ui-monospace, monospace';
-  ctx.fillText(zh ? 'VOXEL COLD WORKSHOP' : 'VOXEL COLD WORKSHOP', 246, 69);
+  ctx.fillText('VOXEL COLD WORKSHOP', 246, 69);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#6c796e';
+  ctx.fillStyle = th.muted;
   ctx.font = '400 14px "Silkscreen", ui-monospace, monospace';
   ctx.fillText(`${noStr} · ${dateStr}`, W - 56, 68);
 
@@ -219,7 +298,7 @@ export async function renderCreationPostcard(
   const titleY = palY + 62;
   const title = opts.customTitle.trim() || (zh ? opts.sim.titleZh : opts.sim.titleEn);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#25352b';
+  ctx.fillStyle = th.ink;
   ctx.font = '700 36px "Fraunces", "Noto Serif SC", "Songti SC", serif';
   ctx.fillText(title, photoX, titleY, photoW);
 
@@ -227,14 +306,13 @@ export async function renderCreationPostcard(
   const metaLine = zh
     ? `${baseInfo.zh}基底 · ${opts.sim.texture.zh} · 冰感 ${opts.config.ice}%`
     : `${baseInfo.en} Base · ${opts.sim.texture.en} · Ice ${opts.config.ice}%`;
-  ctx.fillStyle = '#738275';
+  ctx.fillStyle = th.muted;
   ctx.font = '500 18px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
   ctx.fillText(metaLine, photoX, titleY + 38);
 
   const note = zh ? opts.sim.tastingNoteZh : opts.sim.tastingNoteEn;
-  ctx.fillStyle = '#48584d';
+  ctx.fillStyle = th.sub;
   ctx.font = '500 18px "Noto Serif SC", "Songti SC", Georgia, serif';
-  // Simple 2-line word wrap
   const maxChars = zh ? 36 : 68;
   const line1 = note.slice(0, maxChars);
   const line2 = note.slice(maxChars, maxChars * 2);
@@ -243,7 +321,7 @@ export async function renderCreationPostcard(
 
   // Hairline divider
   const divY = titleY + 132;
-  ctx.strokeStyle = 'rgba(54, 79, 62, 0.14)';
+  ctx.strokeStyle = th.line;
   ctx.beginPath();
   ctx.moveTo(photoX, divY);
   ctx.lineTo(W - photoX, divY);
@@ -254,14 +332,14 @@ export async function renderCreationPostcard(
   const fruits = opts.sim.resolvedFruits;
   const thumbImgs = await Promise.all(fruits.map((rf) => loadImage(thumbUrl(rf.entry.id))));
 
-  ctx.fillStyle = '#8b9687';
-  ctx.font = '600 14px ui-monospace, SFMono-Regular, monospace';
-  ctx.fillText(zh ? 'BOTANICAL RECIPE · 植物原料' : 'BOTANICAL RECIPE', photoX, colY + 10);
+  ctx.fillStyle = th.muted;
+  ctx.font = '400 13px "Silkscreen", ui-monospace, monospace';
+  ctx.fillText('BOTANICAL RECIPE', photoX, colY + 10);
 
   fruits.forEach((rf, idx) => {
     const ry = colY + 38 + idx * 82;
     const img = thumbImgs[idx];
-    ctx.fillStyle = '#f3ece0';
+    ctx.fillStyle = th.chipBg;
     drawRoundedRect(ctx, photoX, ry, 68, 68, 8);
     ctx.fill();
     if (img) {
@@ -272,22 +350,22 @@ export async function renderCreationPostcard(
       ctx.restore();
     }
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#26362c';
-    ctx.font = '600 21px Georgia, "Songti SC", serif';
+    ctx.fillStyle = th.ink;
+    ctx.font = '600 21px "Noto Serif SC", Georgia, serif';
     const label = zh ? `${rf.family.zh} · ${rf.entry.name}` : rf.entry.name;
     ctx.fillText(label, photoX + 84, ry + 24, 340);
 
-    ctx.fillStyle = '#7b887d';
+    ctx.fillStyle = th.muted;
     ctx.font = 'italic 15px Georgia, serif';
     ctx.fillText(`${rf.family.scientific}  ×${rf.parts}`, photoX + 84, ry + 50, 340);
   });
 
   // 5-Axis Flavor Radar on Right
-  drawFlavorRadar(ctx, W - 210, colY + 148, 96, opts.sim, zh);
+  drawFlavorRadar(ctx, W - 210, colY + 148, 96, opts.sim, zh, th);
 
   // 7. Bottom Signature & Scannable QR Footer!
   const footY = H - 178;
-  ctx.strokeStyle = 'rgba(54, 79, 62, 0.14)';
+  ctx.strokeStyle = th.line;
   ctx.beginPath();
   ctx.moveTo(photoX, footY - 18);
   ctx.lineTo(W - photoX, footY - 18);
@@ -299,19 +377,19 @@ export async function renderCreationPostcard(
       ? 'Crafted at COOL CORNER · 街角调饮师'
       : 'Crafted at COOL CORNER';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#2d3f34';
-  ctx.font = '600 22px Georgia, "Songti SC", serif';
+  ctx.fillStyle = th.ink;
+  ctx.font = '600 22px "Fraunces", "Noto Serif SC", Georgia, serif';
   ctx.fillText(authorText, photoX, footY + 32);
 
-  ctx.fillStyle = '#7e8b80';
-  ctx.font = '500 16px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.fillStyle = th.muted;
+  ctx.font = '500 16px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
   ctx.fillText(
     zh ? '扫码或打开链接，在 3D 街角冷饮店复刻这杯特调' : 'Scan QR to open & craft this exact drink in 3D',
     photoX,
     footY + 68,
   );
-  ctx.font = '500 13px ui-monospace, SFMono-Regular, monospace';
-  ctx.fillStyle = '#9aa59b';
+  ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
+  ctx.fillStyle = th.muted;
   ctx.fillText('furinaaa-cancan.github.io/voxel-cold-workshop', photoX, footY + 100);
 
   // Real scannable QR code on bottom-right!

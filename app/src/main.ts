@@ -4,7 +4,11 @@ import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
 import { BASE_LIQUIDS, decodeMixFromParams, simulateMix } from './simulation/engine.js';
 import {
   buildShareableRecipeUrl,
+  loadSavedCreations,
   renderCreationPostcard,
+  saveCreationRecord,
+  type PostcardTheme,
+  type SavedCreationRecord,
 } from './ui/creationCard.js';
 import {
   blenderTextureKey,
@@ -78,7 +82,9 @@ async function boot(): Promise<void> {
   let inspector: FruitInspectorViewer | null = null;
   let onTitleScreen = !sharedMix;
   let photoMode = false;
-  let creationCount = Math.max(1, saved.served + 1);
+  let cardTheme: PostcardTheme = 'cream';
+  let savedCreations: SavedCreationRecord[] = loadSavedCreations();
+  let creationCount = Math.max(1, saved.served + 1, savedCreations.length + 1);
   let activeCardData: { config: MixConfig; sim: SimulationResult; snapshotDataUrl: string } | null = null;
 
   const synth = new WorkbenchSynth();
@@ -90,6 +96,7 @@ async function boot(): Promise<void> {
   const host = el('canvas-host');
   const scene = new KitchenScene(host, atlas);
   scene.buildRoom(game);
+  scene.syncGalleryCups(savedCreations);
   scene.setTitleShowcase(onTitleScreen);
   document.body.classList.toggle('on-title', onTitleScreen);
   if (sharedMix) {
@@ -532,9 +539,7 @@ async function boot(): Promise<void> {
       if (!e.repeat) interactAction(game, atlas);
     } else if (e.code === 'KeyQ') {
       e.preventDefault();
-      if (!e.repeat && !throwHeldItem(game)) {
-        showToast(zh() ? '对准空台面、案板或搅拌机按 Q 即可抛扔水果！' : 'Face a counter, board, or blender and press Q to toss!');
-      }
+      scene.setThrowPreview(true);
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       e.preventDefault();
       if (!e.repeat) triggerDash(game);
@@ -550,7 +555,15 @@ async function boot(): Promise<void> {
     }
   });
 
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (e.code === 'KeyQ') {
+      scene.setThrowPreview(false);
+      if (!onTitleScreen && el('crates-modal').hidden && el('creation-modal').hidden) {
+        throwHeldItem(game);
+      }
+    }
+  });
 
   // Smooth 360-degree drag-to-look/orbit + click-to-interact distinction!
   let dragging = false;
@@ -629,6 +642,43 @@ async function boot(): Promise<void> {
     el('photo-btn').classList.toggle('active', photoMode);
   }
 
+  function renderSavedGalleryStrip(): void {
+    const wrap = el('saved-gallery-wrap');
+    const strip = el('saved-gallery-strip');
+    if (savedCreations.length === 0) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    strip.innerHTML = savedCreations
+      .slice(0, 8)
+      .map(
+        (rec, idx) => `
+      <button type="button" class="gallery-chip" data-idx="${idx}">
+        <span class="gallery-dots">${rec.colors.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        <strong>${rec.title}</strong>
+        <small>NO.${String(rec.no).padStart(3, '0')}</small>
+      </button>`,
+      )
+      .join('');
+    strip.querySelectorAll<HTMLButtonElement>('.gallery-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rec = savedCreations[Number(btn.dataset.idx)];
+        if (!rec) return;
+        const sim = simulateMix(atlas, rec.config);
+        activeCardData = {
+          config: rec.config,
+          sim,
+          snapshotDataUrl: activeCardData?.snapshotDataUrl ?? scene.captureSnapshot(),
+        };
+        creationCount = rec.no;
+        el<HTMLInputElement>('card-title-input').value = rec.title;
+        if (rec.author) el<HTMLInputElement>('card-author-input').value = rec.author;
+        void refreshPostcardCanvas();
+      });
+    });
+  }
+
   async function refreshPostcardCanvas(): Promise<void> {
     if (!activeCardData) return;
     const canvas = el<HTMLCanvasElement>('postcard-canvas');
@@ -643,6 +693,7 @@ async function boot(): Promise<void> {
       customTitle: titleVal,
       author: authorVal,
       creationNo: creationCount,
+      theme: cardTheme,
     });
   }
 
@@ -673,8 +724,19 @@ async function boot(): Promise<void> {
     activeCardData = { config, sim, snapshotDataUrl };
     el<HTMLInputElement>('card-title-input').value = zh() ? sim.titleZh : sim.titleEn;
     el('creation-modal').hidden = false;
+    renderSavedGalleryStrip();
     await refreshPostcardCanvas();
   }
+
+  el('card-theme-bar').querySelectorAll<HTMLButtonElement>('.theme-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      cardTheme = (btn.dataset.theme as PostcardTheme) ?? 'cream';
+      el('card-theme-bar')
+        .querySelectorAll('.theme-pill')
+        .forEach((b) => b.classList.toggle('active', b === btn));
+      void refreshPostcardCanvas();
+    });
+  });
 
   el('cam-btn').addEventListener('click', () => {
     unlockAudio();
@@ -943,14 +1005,27 @@ async function boot(): Promise<void> {
           p.unlockedFamilies = [...game.unlockedFamilies];
           saveProgress(p);
           renderOrders();
-          // In Cozy Barista mode, gracefully open the Shareable Creation Postcard after the cup glides down!
-          if (game.mode === 'free' && game.lastServed) {
+          // Archive this handcrafted creation & place a live 3D voxel trophy cup on the window bar!
+          if (game.lastServed) {
             const served = game.lastServed;
-            window.setTimeout(() => {
-              if (el('creation-modal').hidden) {
-                void openCreationStudio(served.config, served.sim);
-              }
-            }, 850);
+            savedCreations = saveCreationRecord({
+              id: `c-${Date.now()}`,
+              no: creationCount,
+              title: zh() ? served.sim.titleZh : served.sim.titleEn,
+              author: el<HTMLInputElement>('card-author-input').value.trim(),
+              config: served.config,
+              colors: served.sim.colors,
+              garnishColor: served.sim.garnishColor,
+              createdAt: Date.now(),
+            });
+            scene.syncGalleryCups(savedCreations);
+            if (game.mode === 'free') {
+              window.setTimeout(() => {
+                if (el('creation-modal').hidden) {
+                  void openCreationStudio(served.config, served.sim);
+                }
+              }, 850);
+            }
           }
         } else if (ev.type === 'serve_miss') {
           synth.playTrash();

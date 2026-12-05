@@ -136,6 +136,15 @@
           <canvas id="postcard-canvas" class="postcard-canvas"></canvas>
         </div>
         <div class="creation-controls">
+          <div class="field-group">
+            <span id="lbl-card-theme">明信片纸色主题</span>
+            <div id="card-theme-bar" class="theme-pills" role="group">
+              <button type="button" class="theme-pill active" data-theme="cream" title="Archival Cream"><i style="background:#faf5ec"></i></button>
+              <button type="button" class="theme-pill" data-theme="sage" title="Botanical Sage"><i style="background:#dce9d7"></i></button>
+              <button type="button" class="theme-pill" data-theme="rose" title="Dusk Rose"><i style="background:#f5dcd8"></i></button>
+              <button type="button" class="theme-pill" data-theme="espresso" title="Midnight Espresso"><i style="background:#262320"></i></button>
+            </div>
+          </div>
           <label class="field-group">
             <span id="lbl-card-title">作品命名</span>
             <input id="card-title-input" type="text" maxlength="28" placeholder="例如：盛夏街角草莓丝绒" />
@@ -148,6 +157,10 @@
             <button id="card-download-btn" class="pad-btn primary" type="button">下载高清明信片 PNG</button>
             <button id="card-copy-btn" class="pad-btn" type="button">复制作品分享链接</button>
             <button id="card-reshoot-btn" class="pad-btn subtle" type="button">换角度重拍</button>
+          </div>
+          <div id="saved-gallery-wrap" class="saved-gallery-wrap" hidden>
+            <span class="eyebrow" id="lbl-saved-gallery">GALLERY · 我的历史作品</span>
+            <div id="saved-gallery-strip" class="saved-gallery-strip"></div>
           </div>
         </div>
       </div>

@@ -65,6 +65,32 @@ interface BlenderVisual {
 
 const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 
+function createSkyTexture(mood: LightingMood): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  if (mood === 'day') {
+    grad.addColorStop(0.0, '#96cae8');
+    grad.addColorStop(0.32, '#c8e6f4');
+    grad.addColorStop(0.50, '#eef5f4');
+    grad.addColorStop(0.62, '#faf2e4');
+    grad.addColorStop(1.0, '#e8dfd2');
+  } else {
+    grad.addColorStop(0.0, '#2a3754');
+    grad.addColorStop(0.28, '#6a5b74');
+    grad.addColorStop(0.46, '#cc8d7f');
+    grad.addColorStop(0.58, '#f5c492');
+    grad.addColorStop(1.0, '#d8b69b');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeVoxelCube(
   w: number,
   h: number,
@@ -121,6 +147,16 @@ export class KitchenScene {
   private sunbeams: THREE.Mesh[] = [];
   private fullRoofGroup: THREE.Group | null = null;
   private living: LivingNeighborhood;
+  private skyMat: THREE.MeshBasicMaterial;
+  private skyDayTex: THREE.CanvasTexture;
+  private skyDuskTex: THREE.CanvasTexture;
+  private swayNodes: THREE.Object3D[] = [];
+  private duskWindowMat: THREE.MeshStandardMaterial | null = null;
+  private galleryGroup = new THREE.Group();
+  private throwArcGroup = new THREE.Group();
+  private throwArcBeads: THREE.Mesh[] = [];
+  private throwArcRing: THREE.Mesh;
+  private showThrowPreview = false;
   private mood: LightingMood = 'day';
 
   private chefRig: VoxelChefRig;
@@ -182,7 +218,20 @@ export class KitchenScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#dceef5');
-    this.scene.fog = new THREE.Fog('#dceef5', 52, 118);
+    this.scene.fog = new THREE.Fog('#e6f0f2', 52, 122);
+
+    // Procedural atmospheric gradient sky dome (Daylight azure-cream <-> Golden Dusk twilight-apricot!)
+    this.skyDayTex = createSkyTexture('day');
+    this.skyDuskTex = createSkyTexture('golden');
+    this.skyMat = new THREE.MeshBasicMaterial({
+      map: this.skyDayTex,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(96, 24, 16), this.skyMat);
+    skyDome.name = 'cool_corner_sky_dome';
+    this.scene.add(skyDome);
 
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.12, 180);
     this.scene.add(this.camera);
@@ -234,10 +283,35 @@ export class KitchenScene {
     );
     this.scene.add(street.group);
     this.warmLights.push(...street.streetLights);
+    this.swayNodes.push(...street.swayNodes);
+    this.duskWindowMat = street.duskWindowMat;
     setWorldColliders([...arch.colliders, ...street.colliders]);
 
     this.living = new LivingNeighborhood();
     this.scene.add(this.living.group);
+
+    // Physical 3D "My Signature Creations" trophy display group along West sunlit window bar!
+    this.galleryGroup.name = 'signature_gallery_cups';
+    this.scene.add(this.galleryGroup);
+
+    // 3D Parabolic Throw Aim Arc Preview (10 floating voxel beads + target lock-on ring!)
+    for (let i = 0; i < 10; i++) {
+      const bead = makeVoxelCube(0.11, 0.11, 0.11, '#79a87c', {
+        transparent: true,
+        opacity: 0.85,
+        castShadow: false,
+      });
+      this.throwArcGroup.add(bead);
+      this.throwArcBeads.push(bead);
+    }
+    this.throwArcRing = makeVoxelCube(0.76, 0.04, 0.76, '#79a87c', {
+      transparent: true,
+      opacity: 0.45,
+      castShadow: false,
+    });
+    this.throwArcGroup.add(this.throwArcRing);
+    this.throwArcGroup.visible = false;
+    this.scene.add(this.throwArcGroup);
 
     // Subtle matte voxel corner brackets for facing & hover feedback
     this.highlightGroup = this.createBracketHighlight('#79a87c', 0.88);
@@ -474,9 +548,11 @@ export class KitchenScene {
 
   setMood(mood: LightingMood): void {
     this.mood = mood;
+    this.skyMat.map = mood === 'day' ? this.skyDayTex : this.skyDuskTex;
+    this.skyMat.needsUpdate = true;
     if (mood === 'day') {
       this.scene.background = new THREE.Color('#dceef5');
-      if (this.scene.fog) this.scene.fog.color.set('#dceef5');
+      if (this.scene.fog) this.scene.fog.color.set('#e8f1f3');
       this.ambientLight.color.set('#fffaf2');
       this.ambientLight.intensity = 0.34;
       this.hemiLight.color.set('#fffbf3');
@@ -485,23 +561,31 @@ export class KitchenScene {
       this.sunLight.color.set('#fff8eb');
       this.sunLight.intensity = 1.18;
       this.fillLight.intensity = 0.26;
-      this.warmLights.forEach((l) => (l.intensity = 0.26));
+      this.warmLights.forEach((l) => (l.intensity = 0.24));
       VOXEL_GLOW_MAT.emissiveIntensity = 0.26;
+      if (this.duskWindowMat) {
+        this.duskWindowMat.color.set('#bcd4dc');
+        this.duskWindowMat.emissiveIntensity = 0.0;
+      }
       this.sunbeams.forEach((b) => (b.visible = true));
     } else {
-      // Warm Golden Dusk street-corner atmosphere!
-      this.scene.background = new THREE.Color('#e2d2c6');
-      if (this.scene.fog) this.scene.fog.color.set('#e2d2c6');
+      // Warm Golden Dusk street-corner atmosphere with glowing neighborhood windows!
+      this.scene.background = new THREE.Color('#d8b099');
+      if (this.scene.fog) this.scene.fog.color.set('#dfa98c');
       this.ambientLight.color.set('#ffd9b3');
-      this.ambientLight.intensity = 0.28;
-      this.hemiLight.color.set('#c4cfe6');
-      this.hemiLight.groundColor.set('#c49f80');
-      this.hemiLight.intensity = 0.44;
-      this.sunLight.color.set('#ffbb7c');
-      this.sunLight.intensity = 0.92;
+      this.ambientLight.intensity = 0.26;
+      this.hemiLight.color.set('#b9bedd');
+      this.hemiLight.groundColor.set('#c49876');
+      this.hemiLight.intensity = 0.42;
+      this.sunLight.color.set('#ffb472');
+      this.sunLight.intensity = 0.94;
       this.fillLight.intensity = 0.14;
-      this.warmLights.forEach((l) => (l.intensity = 2.0));
-      VOXEL_GLOW_MAT.emissiveIntensity = 1.45;
+      this.warmLights.forEach((l) => (l.intensity = 2.15));
+      VOXEL_GLOW_MAT.emissiveIntensity = 1.55;
+      if (this.duskWindowMat) {
+        this.duskWindowMat.color.set('#ffe0a8');
+        this.duskWindowMat.emissiveIntensity = 0.85;
+      }
       this.sunbeams.forEach((b) => (b.visible = false));
     }
   }
@@ -657,6 +741,57 @@ export class KitchenScene {
   render(state: KitchenGameState, dt: number, nowSec: number): void {
     this.syncCrates(state.crateFruits);
     this.living.update(dt, nowSec);
+
+    // Gentle summer afternoon breeze sway on all street trees!
+    this.swayNodes.forEach((node, idx) => {
+      node.rotation.z = Math.sin(nowSec * 1.15 + idx * 1.3) * 0.018;
+      node.rotation.x = Math.cos(nowSec * 0.92 + idx * 0.9) * 0.012;
+    });
+
+    // Update 3D Parabolic Throw Arc Preview while player aims with Q!
+    const hold = state.chef.holding;
+    const canThrow = !!hold && (hold.kind === 'whole_fruit' || hold.kind === 'chopped_fruit');
+    if (this.showThrowPreview && canThrow && !this.titleShowcase) {
+      const dirX = Math.sin(state.chef.facing);
+      const dirZ = Math.cos(state.chef.facing);
+      let targetX = state.chef.x + dirX * 3.0;
+      let targetZ = state.chef.z + dirZ * 3.0;
+      let locked = false;
+      for (let d = 1.2; d <= 4.6; d += 0.35) {
+        const tx = Math.floor(state.chef.x + dirX * d);
+        const tz = Math.floor(state.chef.z + dirZ * d);
+        const tile = state.tiles[tz * state.width + tx];
+        if (!tile) break;
+        if (
+          tile.kind === 'blender' ||
+          tile.kind === 'chop' ||
+          tile.kind === 'sink' ||
+          tile.kind === 'counter'
+        ) {
+          targetX = tile.x + 0.5;
+          targetZ = tile.z + 0.5;
+          locked = tile.kind === 'blender' || tile.kind === 'chop';
+          break;
+        }
+      }
+      const [sx, sz] = gridToWorld(state.chef.x, state.chef.z);
+      const [txW, tzW] = gridToWorld(targetX, targetZ);
+      const col = locked ? '#6aa86e' : '#e6a096';
+      this.throwArcBeads.forEach((bead, idx) => {
+        const u = (idx + 1) / (this.throwArcBeads.length + 1);
+        bead.position.set(
+          sx + (txW - sx) * u,
+          0.98 + Math.sin(u * Math.PI) * 1.48,
+          sz + (tzW - sz) * u,
+        );
+        (bead.material as THREE.MeshStandardMaterial).color.set(col);
+      });
+      this.throwArcRing.position.set(txW, 0.96, tzW);
+      (this.throwArcRing.material as THREE.MeshStandardMaterial).color.set(col);
+      this.throwArcGroup.visible = true;
+    } else {
+      this.throwArcGroup.visible = false;
+    }
 
     // 1. Voxel Chef locomotion, bouncy toque & holding pose
     const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
@@ -1108,6 +1243,41 @@ export class KitchenScene {
     } else if (this.cameraMode === 'iso') {
       this.camZoom = Math.max(0.52, Math.min(1.75, this.camZoom + delta));
     }
+  }
+
+  setThrowPreview(on: boolean): void {
+    this.showThrowPreview = on;
+  }
+
+  /**
+   * Physically displays the player's latest 5 handcrafted creations as 3D voxel
+   * milkshake cups lined up along COOL CORNER's sunlit West window oak bar!
+   */
+  syncGalleryCups(creations: Array<{ colors: string[]; garnishColor: string }>): void {
+    this.clearGroup(this.galleryGroup);
+    const slots: Array<[number, number, number]> = [
+      [-7.12, 0.94, -1.62],
+      [-7.12, 0.94, -1.18],
+      [-7.12, 0.94, -0.74],
+      [-7.12, 0.94, -0.30],
+      [-7.12, 0.94, 0.14],
+    ];
+    creations.slice(0, slots.length).forEach((c, idx) => {
+      const [x, y, z] = slots[idx]!;
+      const cup = new THREE.Group();
+      cup.position.set(x, y, z);
+      cup.scale.setScalar(0.82);
+      for (let i = 0; i < 4; i++) {
+        cup.add(makeVoxelCube(0.24, 0.09, 0.24, c.colors[i % c.colors.length]!, { y: 0.05 + i * 0.09 }));
+      }
+      cup.add(makeVoxelCube(0.28, 0.42, 0.28, '#e6f5f7', { y: 0.21, transparent: true, opacity: 0.28 }));
+      cup.add(makeVoxelCube(0.26, 0.075, 0.26, '#fffdf7', { y: 0.44 }));
+      const straw = makeVoxelCube(0.036, 0.24, 0.036, '#e88b88', { x: 0.05, y: 0.54, z: -0.03 });
+      straw.rotation.z = -0.18;
+      cup.add(straw);
+      cup.add(makeVoxelCube(0.09, 0.09, 0.09, c.garnishColor, { x: -0.06, y: 0.51, z: 0.05 }));
+      this.galleryGroup.add(cup);
+    });
   }
 
   captureSnapshot(): string {

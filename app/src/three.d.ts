@@ -94,6 +94,7 @@ declare module 'three' {
     opacity?: number;
     side?: number;
     depthWrite?: boolean;
+    needsUpdate?: boolean;
     clone(): Material;
     dispose(): void;
   }
