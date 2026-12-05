@@ -38,29 +38,16 @@
       </div>
 
       <div class="hud-buttons">
-        <button id="cam-btn" class="hud-btn active" type="button" title="切换视角 (V)">俯视</button>
-        <button id="crates-btn" class="hud-btn" type="button">456</button>
+        <button id="crates-btn" class="hud-btn" type="button">图鉴</button>
         <button id="card-btn" class="hud-btn" type="button">作品卡</button>
-        <button id="photo-btn" class="hud-btn" type="button" title="摄影模式 (P)">摄影</button>
-        <button id="roof-btn" class="hud-btn" type="button">屋顶</button>
-        <button id="mood-btn" class="hud-btn" type="button">日景</button>
-        <button id="mode-btn" class="hud-btn" type="button">漫游</button>
-        <button id="sound-btn" class="hud-btn active" type="button">音效</button>
-        <button id="lang-btn" class="hud-btn" type="button">EN</button>
+        <button id="hud-settings-btn" class="hud-btn" type="button">设置</button>
       </div>
     </div>
   </header>
 
-  <!-- BOTTOM HUD: Minimal Context Prompt + Arcade Buttons -->
+  <!-- BOTTOM HUD: Contextual Station Prompt Only (hidden when strolling) -->
   <footer class="hud-bottom">
-    <div id="action-hint" class="action-hint" hidden></div>
-    <div class="arcade-pad">
-      <button id="btn-interact" class="pad-btn primary" type="button"><span id="lbl-interact">拿取</span> <kbd>SPACE</kbd></button>
-      <button id="btn-action" class="pad-btn" type="button"><span id="lbl-action">切打</span> <kbd>E</kbd></button>
-      <button id="btn-throw" class="pad-btn" type="button"><span id="lbl-throw">抛扔</span> <kbd>Q</kbd></button>
-      <button id="btn-dash" class="pad-btn" type="button"><span id="lbl-dash">冲刺</span> <kbd>SHIFT</kbd></button>
-      <button id="btn-restart" class="pad-btn subtle" type="button"><span id="lbl-restart">重开</span></button>
-    </div>
+    <button id="action-hint" class="action-hint" type="button" hidden></button>
   </footer>
 
   <!-- SERENE MINIMAL TITLE SCREEN OVER LIVE 3D SUNSET COOL CORNER -->
@@ -76,7 +63,7 @@
     </div>
   </div>
 
-  <!-- MINIMAL SETTINGS SHEET (OPENED FROM HOMEPAGE "设置") -->
+  <!-- MINIMAL SETTINGS SHEET (SHARED BY HOMEPAGE & IN-GAME) -->
   <div id="settings-modal" class="modal-backdrop" hidden>
     <div class="modal-sheet settings-sheet">
       <div class="modal-head">
@@ -100,6 +87,22 @@
           <span id="set-lbl-mode">模式</span>
           <button id="set-mode-btn" class="hud-btn" type="button">漫游调饮</button>
         </div>
+        <div class="settings-row in-game-only">
+          <span id="set-lbl-cam">视角</span>
+          <button id="set-cam-btn" class="hud-btn" type="button">俯视</button>
+        </div>
+        <div class="settings-row in-game-only">
+          <span id="set-lbl-roof">屋顶</span>
+          <button id="set-roof-btn" class="hud-btn" type="button">开顶</button>
+        </div>
+        <div class="settings-row in-game-only">
+          <span id="set-lbl-photo">摄影</span>
+          <button id="set-photo-btn" class="hud-btn" type="button">纯享街景</button>
+        </div>
+      </div>
+      <div class="settings-foot in-game-only">
+        <button id="set-restart-btn" class="hud-btn" type="button">重置台面</button>
+        <button id="set-home-btn" class="hud-btn" type="button">返回首页</button>
       </div>
     </div>
   </div>

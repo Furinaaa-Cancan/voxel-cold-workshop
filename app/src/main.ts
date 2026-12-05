@@ -163,8 +163,20 @@ async function boot(): Promise<void> {
     const next = order[(order.indexOf(cur) + 1) % order.length]!;
     scene.setCameraMode(next, game.chef.facing);
     el('fp-crosshair').hidden = next !== 'first' || onTitleScreen;
-    el('roof-btn').classList.toggle('active', scene.getFullRoof());
     applyLocale();
+  }
+
+  function returnToTitle(): void {
+    togglePhotoMode(false);
+    el('settings-modal').hidden = true;
+    el('crates-modal').hidden = true;
+    el('creation-modal').hidden = true;
+    el('shift-modal').hidden = true;
+    onTitleScreen = true;
+    el('fp-crosshair').hidden = true;
+    document.body.classList.add('on-title');
+    el('title-overlay').hidden = false;
+    scene.setTitleShowcase(true);
   }
 
   function applyLocale(): void {
@@ -174,21 +186,10 @@ async function boot(): Promise<void> {
     el('lbl-score').textContent = zh() ? '得分' : 'SCORE';
     el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
-    el('cam-btn').textContent = cameraModeLabel(scene.getCameraMode());
-    el('mode-btn').textContent = mode === 'rush' ? (zh() ? '限时' : 'Rush') : (zh() ? '漫游' : 'Cozy');
     el('score-strip').hidden = mode === 'free';
-    el('crates-btn').textContent = '456';
+    el('crates-btn').textContent = zh() ? '图鉴' : 'Atlas';
     el('card-btn').textContent = zh() ? '作品卡' : 'Card';
-    el('photo-btn').textContent = zh() ? '摄影' : 'Photo';
-    el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '开顶' : 'Open') : (zh() ? '屋顶' : 'Roof');
-    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Day') : (zh() ? '夕阳' : 'Sunset');
-    el('sound-btn').textContent = zh() ? (soundOn ? '音效' : '静音') : soundOn ? 'Audio' : 'Muted';
-    el('lang-btn').textContent = zh() ? 'EN' : '中文';
-    el('lbl-interact').textContent = zh() ? '拿取' : 'Grab';
-    el('lbl-action').textContent = zh() ? '切打' : 'Act';
-    el('lbl-throw').textContent = zh() ? '抛扔' : 'Throw';
-    el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
-    el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
+    el('hud-settings-btn').textContent = zh() ? '设置' : 'Settings';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
     el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
     el('start-enter').textContent = zh() ? '进入' : 'Enter';
@@ -206,6 +207,15 @@ async function boot(): Promise<void> {
     el('set-lang-btn').textContent = zh() ? '中文' : 'English';
     el('set-lbl-mode').textContent = zh() ? '模式' : 'Mode';
     el('set-mode-btn').textContent = mode === 'free' ? (zh() ? '漫游调饮' : 'Cozy Barista') : (zh() ? '限时挑战' : 'Kitchen Rush');
+    el('set-lbl-cam').textContent = zh() ? '视角' : 'Camera';
+    el('set-cam-btn').textContent = cameraModeLabel(scene.getCameraMode());
+    el('set-lbl-roof').textContent = zh() ? '屋顶' : 'Roof';
+    el('set-roof-btn').textContent = scene.getFullRoof() ? (zh() ? '闭合' : 'Closed') : (zh() ? '开顶' : 'Open');
+    el('set-roof-btn').classList.toggle('active', scene.getFullRoof());
+    el('set-lbl-photo').textContent = zh() ? '摄影' : 'Photo';
+    el('set-photo-btn').textContent = zh() ? '纯享街景' : 'Photo Mode';
+    el('set-restart-btn').textContent = zh() ? '重置台面' : 'Reset Shop';
+    el('set-home-btn').textContent = zh() ? '返回首页' : 'Title Screen';
     el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
     el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
     el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';
@@ -532,6 +542,10 @@ async function boot(): Promise<void> {
       }
       return;
     }
+    if (!el('settings-modal').hidden) {
+      if (e.code === 'Escape') el('settings-modal').hidden = true;
+      return;
+    }
     if (!el('crates-modal').hidden) {
       if (e.code === 'Escape') el('crates-modal').hidden = true;
       return;
@@ -559,7 +573,8 @@ async function boot(): Promise<void> {
       if (!e.repeat) togglePhotoMode();
     } else if (e.code === 'Escape') {
       if (photoMode) togglePhotoMode(false);
-      if (!el('creation-modal').hidden) el('creation-modal').hidden = true;
+      else if (!el('creation-modal').hidden) el('creation-modal').hidden = true;
+      else el('settings-modal').hidden = false;
     }
   });
 
@@ -580,7 +595,15 @@ async function boot(): Promise<void> {
   let lastPtrY = 0;
 
   host.addEventListener('pointerdown', (e) => {
-    if (!el('crates-modal').hidden || !el('shift-modal').hidden || !el('creation-modal').hidden || onTitleScreen) return;
+    if (
+      !el('settings-modal').hidden ||
+      !el('crates-modal').hidden ||
+      !el('shift-modal').hidden ||
+      !el('creation-modal').hidden ||
+      onTitleScreen
+    ) {
+      return;
+    }
     unlockAudio();
     if (e.button === 2) {
       const hit = scene.pickTileAt(e.clientX, e.clientY);
@@ -647,7 +670,6 @@ async function boot(): Promise<void> {
     photoMode = force !== undefined ? force : !photoMode;
     document.body.classList.toggle('photo-mode', photoMode);
     el('photo-bar').hidden = !photoMode;
-    el('photo-btn').classList.toggle('active', photoMode);
   }
 
   function renderSavedGalleryStrip(): void {
@@ -746,20 +768,23 @@ async function boot(): Promise<void> {
     });
   });
 
-  el('cam-btn').addEventListener('click', () => {
-    unlockAudio();
-    cycleCameraMode();
-  });
-
   el('card-btn').addEventListener('click', () => {
     unlockAudio();
     void openCreationStudio();
   });
 
-  el('photo-btn').addEventListener('click', () => {
+  el('hud-settings-btn').addEventListener('click', () => {
     unlockAudio();
-    togglePhotoMode();
+    el('settings-modal').hidden = false;
   });
+
+  el('action-hint').addEventListener('click', () => {
+    unlockAudio();
+    const txt = el('action-hint').textContent ?? '';
+    if (txt.includes('[E]')) interactAction(game, atlas);
+    else interactPrimary(game, atlas);
+  });
+
   el('photo-exit').addEventListener('click', () => togglePhotoMode(false));
   el('photo-snap').addEventListener('click', () => {
     const a = document.createElement('a');
@@ -801,42 +826,6 @@ async function boot(): Promise<void> {
     }
   });
 
-  el('btn-interact').addEventListener('click', () => {
-    unlockAudio();
-    interactPrimary(game, atlas);
-  });
-  el('btn-action').addEventListener('click', () => {
-    unlockAudio();
-    interactAction(game, atlas);
-  });
-  el('btn-throw').addEventListener('click', () => {
-    unlockAudio();
-    if (!throwHeldItem(game)) {
-      showToast(zh() ? '端着水果面对空案板或搅拌机即可抛扔！' : 'Hold fruit facing a counter, board, or blender to toss!');
-    }
-  });
-  el('btn-dash').addEventListener('click', () => {
-    unlockAudio();
-    triggerDash(game);
-  });
-  el('btn-restart').addEventListener('click', () => restartGame(mode));
-
-  el('mode-btn').addEventListener('click', () => {
-    restartGame(mode === 'rush' ? 'free' : 'rush');
-    showToast(mode === 'rush' ? (zh() ? '已切换：营业狂潮（3 分钟）' : 'Kitchen Rush (3-min)') : (zh() ? '已切换：自由厨房' : 'Free Kitchen'));
-  });
-
-  el('roof-btn').addEventListener('click', () => {
-    scene.setFullRoof(!scene.getFullRoof());
-    el('roof-btn').classList.toggle('active', scene.getFullRoof());
-    applyLocale();
-  });
-
-  el('mood-btn').addEventListener('click', () => {
-    scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
-    applyLocale();
-  });
-
   el('start-enter').addEventListener('click', () => enterGameFromTitle(mode));
   el('start-settings').addEventListener('click', () => {
     unlockAudio();
@@ -866,8 +855,32 @@ async function boot(): Promise<void> {
     applyLocale();
   });
   el('set-mode-btn').addEventListener('click', () => {
-    mode = mode === 'free' ? 'rush' : 'free';
+    const next = mode === 'free' ? 'rush' : 'free';
+    if (onTitleScreen) {
+      mode = next;
+      applyLocale();
+    } else {
+      restartGame(next);
+    }
+  });
+  el('set-cam-btn').addEventListener('click', () => {
+    unlockAudio();
+    cycleCameraMode();
+  });
+  el('set-roof-btn').addEventListener('click', () => {
+    scene.setFullRoof(!scene.getFullRoof());
     applyLocale();
+  });
+  el('set-photo-btn').addEventListener('click', () => {
+    el('settings-modal').hidden = true;
+    togglePhotoMode(true);
+  });
+  el('set-restart-btn').addEventListener('click', () => {
+    el('settings-modal').hidden = true;
+    restartGame(mode);
+  });
+  el('set-home-btn').addEventListener('click', () => {
+    returnToTitle();
   });
 
   el('crates-btn').addEventListener('click', () => {
@@ -899,20 +912,6 @@ async function boot(): Promise<void> {
     renderCratesModal();
   });
 
-  el('sound-btn').addEventListener('click', () => {
-    soundOn = !soundOn;
-    synth.setEnabled(soundOn);
-    applyLocale();
-  });
-
-  el('lang-btn').addEventListener('click', () => {
-    locale = zh() ? 'en' : 'zh';
-    try {
-      window.localStorage?.setItem('vcw-lang', locale);
-    } catch {}
-    applyLocale();
-  });
-
   el('shift-retry').addEventListener('click', () => restartGame('rush'));
   el('shift-free').addEventListener('click', () => restartGame('free'));
   window.addEventListener('resize', () => scene.resize());
@@ -937,6 +936,7 @@ async function boot(): Promise<void> {
 
     const modalOpen =
       onTitleScreen ||
+      !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
       !el('shift-modal').hidden ||
       !el('creation-modal').hidden;
