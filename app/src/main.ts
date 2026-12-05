@@ -190,18 +190,22 @@ async function boot(): Promise<void> {
     el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
-    el('title-heading').textContent = zh() ? '街角体素冷饮工坊' : 'VOXEL COLD WORKSHOP';
-    el('lbl-start-free').textContent = zh() ? '进入街角 · 漫游调饮' : 'Enter · Cozy Barista';
-    el('lbl-start-atlas').textContent = zh() ? '456 水果博物图鉴' : '456 Fruit 3D Atlas';
-    el('lbl-start-rush').textContent = zh() ? '限时营业挑战' : 'Kitchen Rush';
+    el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
+    el('start-enter').textContent = zh() ? '进入' : 'Enter';
+    el('start-settings').textContent = zh() ? '设置' : 'Settings';
     const isDay = scene.getMood() === 'day';
     document.body.classList.toggle('mood-golden', !isDay);
-    el('lbl-title-mood').textContent = isDay
-      ? (zh() ? '切换光影 · 日暮夕阳' : 'Atmosphere · Golden Sunset')
-      : (zh() ? '切换光影 · 晴朗午后' : 'Atmosphere · Daylight');
-    el('title-sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Muted';
-    el('title-lang-btn').textContent = zh() ? 'EN' : '中文';
-    el('title-clock').textContent = isDay ? 'DAYLIGHT · 15:20' : 'SUNSET · 17:45';
+    el('settings-title').textContent = zh() ? '设置' : 'Settings';
+    el('settings-close').textContent = zh() ? '完成' : 'Done';
+    el('set-lbl-mood').textContent = zh() ? '光影' : 'Lighting';
+    el('set-mood-btn').textContent = isDay ? (zh() ? '午后' : 'Daylight') : (zh() ? '夕阳' : 'Sunset');
+    el('set-lbl-sound').textContent = zh() ? '声音' : 'Audio';
+    el('set-sound-btn').textContent = zh() ? (soundOn ? '开' : '关') : soundOn ? 'On' : 'Off';
+    el('set-sound-btn').classList.toggle('active', soundOn);
+    el('set-lbl-lang').textContent = zh() ? '语言' : 'Language';
+    el('set-lang-btn').textContent = zh() ? '中文' : 'English';
+    el('set-lbl-mode').textContent = zh() ? '模式' : 'Mode';
+    el('set-mode-btn').textContent = mode === 'free' ? (zh() ? '漫游调饮' : 'Cozy Barista') : (zh() ? '限时挑战' : 'Kitchen Rush');
     el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
     el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
     el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';
@@ -518,9 +522,13 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (document.activeElement?.tagName === 'INPUT') return;
     if (onTitleScreen) {
+      if (!el('settings-modal').hidden) {
+        if (e.code === 'Escape') el('settings-modal').hidden = true;
+        return;
+      }
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
-        enterGameFromTitle('free');
+        enterGameFromTitle(mode);
       }
       return;
     }
@@ -829,31 +837,37 @@ async function boot(): Promise<void> {
     applyLocale();
   });
 
-  el('title-mood-btn').addEventListener('click', () => {
+  el('start-enter').addEventListener('click', () => enterGameFromTitle(mode));
+  el('start-settings').addEventListener('click', () => {
     unlockAudio();
-    synth.playPlace();
+    el('settings-modal').hidden = false;
+  });
+  el('settings-close').addEventListener('click', () => {
+    el('settings-modal').hidden = true;
+  });
+  el('settings-modal').addEventListener('click', (ev) => {
+    if (ev.target === el('settings-modal')) el('settings-modal').hidden = true;
+  });
+  el('set-mood-btn').addEventListener('click', () => {
+    unlockAudio();
     scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
     applyLocale();
   });
-
-  el('title-sound-btn').addEventListener('click', () => {
+  el('set-sound-btn').addEventListener('click', () => {
     soundOn = !soundOn;
     synth.setEnabled(soundOn);
     applyLocale();
   });
-
-  el('title-lang-btn').addEventListener('click', () => {
+  el('set-lang-btn').addEventListener('click', () => {
     locale = zh() ? 'en' : 'zh';
     try {
       window.localStorage?.setItem('vcw-lang', locale);
     } catch {}
     applyLocale();
   });
-
-  document.querySelectorAll('.steam-item').forEach((btn) => {
-    btn.addEventListener('mouseenter', () => {
-      if (synth.isEnabled()) synth.playPickup();
-    });
+  el('set-mode-btn').addEventListener('click', () => {
+    mode = mode === 'free' ? 'rush' : 'free';
+    applyLocale();
   });
 
   el('crates-btn').addEventListener('click', () => {
@@ -862,14 +876,6 @@ async function boot(): Promise<void> {
     ensureInspector();
   });
   el('insp-stock-btn').addEventListener('click', () => stockFruitToActiveSlot(inspectedFruitId));
-  el('start-rush').addEventListener('click', () => enterGameFromTitle('rush'));
-  el('start-free').addEventListener('click', () => enterGameFromTitle('free'));
-  el('start-atlas').addEventListener('click', () => {
-    enterGameFromTitle('free');
-    el('crates-modal').hidden = false;
-    renderCratesModal();
-    ensureInspector();
-  });
   el('crates-close').addEventListener('click', () => {
     el('crates-modal').hidden = true;
   });

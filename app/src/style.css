@@ -758,43 +758,38 @@ body.on-title .fp-crosshair {
   transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Steam Indie Full-Bleed Title Screen (ZERO modal box, ZERO blur!) */
+/* Serene Minimal Full-Bleed Title Screen — ONLY Title + 进入 · 设置 */
 .title-overlay {
   position: fixed;
   inset: 0;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: clamp(32px, 5.5vh, 64px) clamp(32px, 6vw, 88px) clamp(24px, 3.8vh, 42px);
-  background:
-    linear-gradient(
-      96deg,
-      rgba(250, 245, 236, 0.90) 0%,
-      rgba(250, 245, 236, 0.64) 24%,
-      rgba(250, 245, 236, 0.14) 46%,
-      rgba(250, 245, 236, 0) 68%
-    ),
-    radial-gradient(ellipse at 72% 48%, transparent 52%, rgba(36, 52, 43, 0.14) 100%);
+  align-items: center;
+  justify-content: flex-end;
+  padding: 24px 24px clamp(44px, 8.5vh, 88px);
+  background: linear-gradient(
+    180deg,
+    transparent 50%,
+    rgba(24, 18, 24, 0.22) 78%,
+    rgba(22, 16, 22, 0.46) 100%
+  );
   pointer-events: none;
-  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-body.mood-golden .title-overlay {
-  background:
-    linear-gradient(
-      96deg,
-      rgba(34, 24, 34, 0.72) 0%,
-      rgba(42, 28, 36, 0.36) 24%,
-      rgba(48, 30, 34, 0.05) 46%,
-      transparent 66%
-    ),
-    radial-gradient(ellipse at 70% 42%, transparent 46%, rgba(28, 18, 22, 0.30) 100%);
+body:not(.mood-golden) .title-overlay {
+  background: linear-gradient(
+    180deg,
+    transparent 54%,
+    rgba(248, 244, 236, 0.34) 80%,
+    rgba(248, 244, 236, 0.72) 100%
+  );
 }
 
 .title-overlay.leaving {
   opacity: 0;
-  transform: translateX(-22px);
+  transform: translateY(14px);
   pointer-events: none;
 }
 
@@ -803,260 +798,162 @@ body.mood-golden .title-overlay {
 }
 
 .title-stage {
-  margin-top: clamp(24px, 8vh, 96px);
-  max-width: 400px;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: clamp(28px, 4.8vh, 48px);
-}
-
-.title-kicker {
-  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-family: var(--pixel);
-  font-size: 9.5px;
-  letter-spacing: 1.4px;
-  color: #5f7265;
-  margin-bottom: 16px;
-}
-
-body.mood-golden .title-kicker {
-  color: rgba(249, 232, 212, 0.82);
+  text-align: center;
+  animation: steamRise 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .game-logo {
   margin: 0;
-  display: flex;
-  flex-direction: column;
   font-family: var(--display);
   font-variation-settings: 'SOFT' 100, 'WONK' 1, 'opsz' 72;
-  font-size: clamp(50px, 6.4vw, 82px);
-  line-height: 0.90;
-  color: #21352a;
-  text-shadow:
-    3px 3px 0 rgba(244, 186, 168, 0.82),
-    6px 6px 0 rgba(35, 53, 42, 0.12);
-}
-
-.logo-top {
-  font-weight: 800;
-  letter-spacing: 0.03em;
-}
-
-.logo-bot {
+  font-size: clamp(42px, 5.4vw, 68px);
   font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #fffaf2;
+  text-shadow: 0 4px 28px rgba(24, 14, 16, 0.42);
+}
+
+.game-logo em {
   font-style: italic;
-  letter-spacing: -0.01em;
-  margin-top: 2px;
+  font-weight: 600;
 }
 
-body.mood-golden .game-logo {
-  color: #fff8ee;
-  text-shadow:
-    3px 3px 0 rgba(226, 134, 122, 0.85),
-    7px 8px 22px rgba(20, 12, 10, 0.52);
-}
-
-.logo-line {
-  display: inline-flex;
-  align-items: baseline;
-}
-
-.logo-dot {
-  display: inline-block;
-  width: 0.21em;
-  height: 0.21em;
-  margin-left: 0.12em;
-  border-radius: 3px;
-  background: linear-gradient(135deg, #f6bfb6 0%, #e48e87 100%);
-  box-shadow: 2px 2px 0 rgba(33, 53, 42, 0.22);
+body:not(.mood-golden) .game-logo {
+  color: #21352a;
+  text-shadow: 0 2px 20px rgba(255, 252, 245, 0.85);
 }
 
 .logo-sub {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(54, 79, 62, 0.22);
-  display: inline-block;
+  margin-top: 10px;
   font-family: var(--serif);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.44em;
-  color: #4b5f52;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.52em;
+  padding-left: 0.52em;
+  color: rgba(255, 244, 230, 0.84);
+  text-shadow: 0 2px 14px rgba(24, 14, 16, 0.35);
 }
 
-body.mood-golden .logo-sub {
-  border-top-color: rgba(255, 240, 222, 0.28);
-  color: rgba(255, 240, 222, 0.88);
+body:not(.mood-golden) .logo-sub {
+  color: #4f6356;
+  text-shadow: none;
 }
 
-.steam-menu {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-
-.steam-item {
-  position: relative;
+.title-nav {
+  margin-top: 28px;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px 10px 4px;
+  gap: 24px;
+}
+
+.title-sep {
+  color: rgba(255, 242, 226, 0.48);
+  font-size: 14px;
+  user-select: none;
+}
+
+body:not(.mood-golden) .title-sep {
+  color: rgba(46, 66, 54, 0.32);
+}
+
+.title-action {
+  position: relative;
+  padding: 6px 4px;
   border: none;
-  border-radius: 4px;
   background: transparent;
-  color: #2f4337;
   font-family: var(--serif);
   font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s, background 0.2s, padding-left 0.22s;
-}
-
-body.mood-golden .steam-item {
-  color: rgba(255, 246, 234, 0.88);
-}
-
-.steam-arrow {
-  font-family: var(--pixel);
-  font-size: 11px;
-  color: #d97a74;
-  opacity: 0;
-  transform: translateX(-8px);
-  transition: opacity 0.2s, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.steam-item.primary {
-  font-size: 18.5px;
-  font-weight: 700;
-  color: #1b2e23;
-}
-
-body.mood-golden .steam-item.primary {
-  color: #fffbf2;
-}
-
-.steam-item.primary .steam-arrow,
-.steam-item:hover .steam-arrow,
-.steam-item:focus-visible .steam-arrow {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.steam-item:hover,
-.steam-item:focus-visible {
-  outline: none;
-  color: #182b20;
-  padding-left: 12px;
-  background: rgba(255, 252, 246, 0.62);
-}
-
-body.mood-golden .steam-item:hover,
-body.mood-golden .steam-item:focus-visible {
-  color: #ffffff;
-  background: rgba(255, 244, 230, 0.15);
-}
-
-.steam-item.subtle {
-  margin-top: 8px;
-  font-family: var(--font);
-  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.08em;
-  color: #5f7165;
+  letter-spacing: 0.34em;
+  padding-left: 0.34em;
+  color: rgba(255, 248, 238, 0.82);
+  text-shadow: 0 2px 14px rgba(22, 14, 16, 0.42);
+  transition: color 0.22s, transform 0.22s;
 }
 
-body.mood-golden .steam-item.subtle {
-  color: rgba(248, 228, 206, 0.74);
+.title-action.primary {
+  font-weight: 600;
+  color: #fffdf8;
 }
 
-.steam-key {
-  margin-left: 6px;
-  padding: 2px 7px;
-  border-radius: 3px;
-  font-family: var(--pixel);
-  font-size: 8.5px;
-  letter-spacing: 0.8px;
-  color: #4f6356;
-  background: rgba(54, 79, 62, 0.09);
-  border: 1px solid rgba(54, 79, 62, 0.18);
+body:not(.mood-golden) .title-action {
+  color: rgba(34, 52, 41, 0.72);
+  text-shadow: none;
 }
 
-body.mood-golden .steam-key {
-  color: #fbead8;
-  background: rgba(255, 242, 224, 0.14);
-  border-color: rgba(255, 242, 224, 0.28);
+body:not(.mood-golden) .title-action.primary {
+  color: #1e3226;
 }
 
-.title-footer {
+.title-action::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0.75;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title-action:hover,
+.title-action:focus-visible {
+  outline: none;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+body:not(.mood-golden) .title-action:hover,
+body:not(.mood-golden) .title-action:focus-visible {
+  color: #16261d;
+}
+
+.title-action:hover::after,
+.title-action:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Minimal Settings Sheet */
+.settings-sheet {
+  width: min(340px, 100%);
+  padding: 20px 22px;
+  background: rgba(250, 245, 236, 0.94);
+  backdrop-filter: blur(18px);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  pointer-events: auto;
-  font-family: var(--pixel);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  color: #5c6e62;
+  padding: 10px 2px;
+  border-bottom: 1px solid rgba(54, 79, 62, 0.10);
+  font-family: var(--serif);
+  font-size: 14px;
+  color: var(--ink);
 }
 
-body.mood-golden .title-footer {
-  color: rgba(250, 234, 214, 0.72);
-}
-
-.title-foot-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.foot-sep {
-  font-style: normal;
-  opacity: 0.45;
-}
-
-.foot-link {
-  border: none;
-  background: none;
-  padding: 2px 4px;
-  font: inherit;
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 0.18s;
-}
-
-.foot-link:hover {
-  color: #1f3328;
-}
-
-body.mood-golden .foot-link:hover {
-  color: #ffffff;
-}
-
-.title-clock {
-  padding: 4px 10px;
-  border-radius: 3px;
-  background: rgba(252, 248, 240, 0.64);
-  border: 1px solid rgba(54, 79, 62, 0.14);
-  backdrop-filter: blur(4px);
-}
-
-body.mood-golden .title-clock {
-  background: rgba(34, 24, 20, 0.45);
-  border-color: rgba(255, 236, 212, 0.2);
+.settings-row:last-child {
+  border-bottom: none;
 }
 
 @media (max-width: 720px) {
-  .title-overlay {
-    background: linear-gradient(180deg, rgba(250, 245, 236, 0.88) 0%, rgba(250, 245, 236, 0.55) 42%, transparent 76%);
-  }
-  .title-stage {
-    margin-top: 12px;
+  .title-nav {
+    margin-top: 22px;
+    gap: 18px;
   }
 }
 
@@ -1352,17 +1249,13 @@ body::after {
   }
 }
 
-.title-header {
-  animation: steamRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+.title-stage .logo-lockup {
+  animation: steamRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.steam-menu .steam-item {
-  animation: steamRise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+.title-stage .title-nav {
+  animation: steamRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
 }
-.steam-menu .steam-item:nth-child(1) { animation-delay: 0.14s; }
-.steam-menu .steam-item:nth-child(2) { animation-delay: 0.21s; }
-.steam-menu .steam-item:nth-child(3) { animation-delay: 0.28s; }
-.steam-menu .steam-item:nth-child(4) { animation-delay: 0.35s; }
 
 /* Postcard Studio Theme Swatches & Saved Creation Gallery */
 .theme-pills {

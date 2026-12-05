@@ -1193,15 +1193,13 @@ export class KitchenScene {
     let desiredFov = 35;
 
     if (this.titleShowcase) {
-      // ---- CINEMATIC GOLDEN-HOUR OPENING SHOT (SW CROSSWALK CRANE LOOKING NE TOWARD SETTING SUN!) ----
-      // Low dramatic angle across the curved street corner, glowing streetlamp, bicycle & pink parasols,
-      // framing the warm glowing COOL CORNER pavilion & rooftop ice-cream landmark against the apricot sun!
+      // Centered cinema widescreen sunset framing of COOL CORNER, pink parasols, trees & glowing apricot sun!
       desiredFov = 34;
-      const driftX = Math.sin(nowSec * 0.18) * 1.15 + this.titleParallaxX * 0.85;
-      const driftY = Math.cos(nowSec * 0.14) * 0.28 - this.titleParallaxY * 0.45;
+      const driftX = Math.sin(nowSec * 0.16) * 1.05 + this.titleParallaxX * 0.75;
+      const driftY = Math.cos(nowSec * 0.12) * 0.24 - this.titleParallaxY * 0.4;
       const distBoost = this.width / Math.max(1, this.height) < 1.1 ? 3.2 : 0;
-      desiredPos.set(-13.4 + driftX - distBoost * 0.6, 4.75 + driftY + distBoost * 0.25, 13.8 + distBoost * 0.7);
-      desiredTarget.set(-1.35 + this.titleParallaxX * 0.4, 2.38 - this.titleParallaxY * 0.22, -0.65);
+      desiredPos.set(-12.6 + driftX - distBoost * 0.55, 4.65 + driftY + distBoost * 0.22, 13.8 + distBoost * 0.65);
+      desiredTarget.set(0.15 + this.titleParallaxX * 0.35, 2.45 - this.titleParallaxY * 0.2, -0.35);
     } else if (this.cameraMode === 'first') {
       desiredFov = 68;
       const eyeY = 1.50 + bob * 0.55;
