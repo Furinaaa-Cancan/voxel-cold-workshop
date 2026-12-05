@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { loadNormalizedFruitModel } from '../catalog/atlas.ts';
 import {
   GRID_H,
@@ -67,7 +71,7 @@ const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 
 function createSkyTexture(mood: LightingMood): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 64;
+  c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
@@ -77,15 +81,53 @@ function createSkyTexture(mood: LightingMood): THREE.CanvasTexture {
     grad.addColorStop(0.50, '#eef5f4');
     grad.addColorStop(0.62, '#faf2e4');
     grad.addColorStop(1.0, '#e8dfd2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
   } else {
-    grad.addColorStop(0.0, '#2a3754');
-    grad.addColorStop(0.28, '#6a5b74');
-    grad.addColorStop(0.46, '#cc8d7f');
-    grad.addColorStop(0.58, '#f5c492');
-    grad.addColorStop(1.0, '#d8b69b');
+    // Makoto Shinkai / Firewatch Golden-Hour Sunset Sky!
+    grad.addColorStop(0.0, '#1e2b4d');
+    grad.addColorStop(0.18, '#464572');
+    grad.addColorStop(0.33, '#a45e73');
+    grad.addColorStop(0.45, '#e88d67');
+    grad.addColorStop(0.53, '#ffbe7d');
+    grad.addColorStop(0.59, '#ffe6b8');
+    grad.addColorStop(0.72, '#d89a7c');
+    grad.addColorStop(1.0, '#a6766a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Subtle painted backlit sunset cirrus cloud ribbons across the twilight horizon
+    for (let i = 0; i < 16; i++) {
+      const cx = ((i * 73) % 512);
+      const cy = 84 + (i % 5) * 11;
+      const rw = 52 + (i % 4) * 28;
+      const rh = 4 + (i % 3) * 3;
+      const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, rw);
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(255, 218, 168, 0.34)' : 'rgba(255, 166, 134, 0.24)');
+      g.addColorStop(1, 'rgba(255, 175, 130, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRadialGlowTexture(innerHex: string, midHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(128, 128, 4, 128, 128, 126);
+  g.addColorStop(0, innerHex);
+  g.addColorStop(0.28, midHex);
+  g.addColorStop(0.65, 'rgba(255, 168, 102, 0.12)');
+  g.addColorStop(1, 'rgba(255, 140, 82, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -135,6 +177,8 @@ export class KitchenScene {
   private fruitMap: Map<string, { flesh: string[]; skin: string[] }>;
 
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private raycaster = new THREE.Raycaster();
@@ -143,8 +187,10 @@ export class KitchenScene {
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
+  private interiorLanternLight: THREE.PointLight;
   private warmLights: THREE.PointLight[] = [];
   private sunbeams: THREE.Mesh[] = [];
+  private sunsetGroup = new THREE.Group();
   private fullRoofGroup: THREE.Group | null = null;
   private living: LivingNeighborhood;
   private skyMat: THREE.MeshBasicMaterial;
@@ -157,7 +203,7 @@ export class KitchenScene {
   private throwArcBeads: THREE.Mesh[] = [];
   private throwArcRing: THREE.Mesh;
   private showThrowPreview = false;
-  private mood: LightingMood = 'day';
+  private mood: LightingMood = 'golden';
 
   private chefRig: VoxelChefRig;
   private fpHandAnchor: THREE.Group;
@@ -211,30 +257,81 @@ export class KitchenScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Crisp architectural daylight palette (matching the 456 voxel fruits & COOL CORNER voxel-17!)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.06;
     this.host.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#dceef5');
-    this.scene.fog = new THREE.Fog('#e6f0f2', 52, 122);
+    this.scene.background = new THREE.Color('#df9d7e');
+    this.scene.fog = new THREE.Fog('#e4a686', 44, 112);
 
-    // Procedural atmospheric gradient sky dome (Daylight azure-cream <-> Golden Dusk twilight-apricot!)
+    // Procedural atmospheric gradient sky dome (Makoto Shinkai Golden-Hour Sunset default!)
     this.skyDayTex = createSkyTexture('day');
     this.skyDuskTex = createSkyTexture('golden');
     this.skyMat = new THREE.MeshBasicMaterial({
-      map: this.skyDayTex,
+      map: this.skyDuskTex,
       side: THREE.DoubleSide,
       depthWrite: false,
       fog: false,
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(96, 24, 16), this.skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(96, 32, 20), this.skyMat);
     skyDome.name = 'cool_corner_sky_dome';
     this.scene.add(skyDome);
 
+    // ---- GLOWING GOLDEN-HOUR SETTING SUN DISC, VOLUMETRIC HALO & SLANTING GOD RAYS ----
+    const sunCoreMat = new THREE.MeshBasicMaterial({
+      color: '#fff9e6',
+      fog: false,
+    });
+    const sunCore = new THREE.Mesh(new THREE.SphereGeometry(3.2, 20, 14), sunCoreMat);
+    sunCore.position.set(25, 13.8, -38);
+    this.sunsetGroup.add(sunCore);
+
+    const haloTex = createRadialGlowTexture('rgba(255, 246, 214, 0.92)', 'rgba(255, 186, 118, 0.44)');
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: haloTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const sunHalo = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), haloMat);
+    sunHalo.position.set(24.5, 13.6, -37.2);
+    sunHalo.lookAt(-13, 5, 14);
+    this.sunsetGroup.add(sunHalo);
+
+    // Soft diagonal golden-hour god-ray light shafts streaming across the street corner
+    const rayTex = createRadialGlowTexture('rgba(255, 204, 138, 0.16)', 'rgba(255, 162, 102, 0.06)');
+    const rayMat = new THREE.MeshBasicMaterial({
+      map: rayTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    for (const [rx, ry, rz, rw, rh] of [
+      [8, 7.5, -10, 18, 28],
+      [-2, 6.2, -3, 16, 26],
+      [-10, 5.5, 5, 15, 24],
+    ] as Array<[number, number, number, number, number]>) {
+      const ray = new THREE.Mesh(new THREE.PlaneGeometry(rw, rh), rayMat);
+      ray.position.set(rx, ry, rz);
+      ray.rotation.set(0.32, -0.74, -0.44);
+      this.sunsetGroup.add(ray);
+    }
+    this.scene.add(this.sunsetGroup);
+
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.12, 180);
     this.scene.add(this.camera);
+
+    // Real Three.js HDR Post-Processing Composer + Cinematic UnrealBloomPass!
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.36, 0.68, 0.80);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     // First-person held-item hand viewmodel attached to camera
     this.fpHandAnchor = new THREE.Group();
@@ -264,9 +361,14 @@ export class KitchenScene {
     this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight('#eef7ff', 0.26);
-    this.fillLight.position.set(12, 10, -9);
+    this.fillLight = new THREE.DirectionalLight('#b7c8f5', 0.34);
+    this.fillLight.position.set(-16, 12, 14);
     this.scene.add(this.fillLight);
+
+    // Cozy amber jewel-box interior lantern light making COOL CORNER glow warmly at sunset!
+    this.interiorLanternLight = new THREE.PointLight('#ffc878', 2.8, 17, 1.35);
+    this.interiorLanternLight.position.set(0.2, 2.55, 0.4);
+    this.scene.add(this.interiorLanternLight);
 
     // ---- BUILD THE COMPLETE FINE-VOXEL COOL CORNER WORLD + REGISTER SOLID COLLIDERS ----
     const arch = buildCoolCornerArchitecture(GRID_W, GRID_H);
@@ -347,7 +449,8 @@ export class KitchenScene {
     this.scene.add(this.dynamicGroup);
     this.scene.add(this.particleGroup);
 
-    this.setMood('day');
+    // Default to Cinematic Golden-Hour Sunset!
+    this.setMood('golden');
     this.resize();
   }
 
@@ -550,41 +653,67 @@ export class KitchenScene {
     this.mood = mood;
     this.skyMat.map = mood === 'day' ? this.skyDayTex : this.skyDuskTex;
     this.skyMat.needsUpdate = true;
+    this.sunsetGroup.visible = mood === 'golden';
     if (mood === 'day') {
       this.scene.background = new THREE.Color('#dceef5');
-      if (this.scene.fog) this.scene.fog.color.set('#e8f1f3');
+      if (this.scene.fog) {
+        this.scene.fog.color.set('#e8f1f3');
+        this.scene.fog.near = 52;
+        this.scene.fog.far = 122;
+      }
+      this.renderer.toneMappingExposure = 1.02;
       this.ambientLight.color.set('#fffaf2');
       this.ambientLight.intensity = 0.34;
       this.hemiLight.color.set('#fffbf3');
       this.hemiLight.groundColor.set('#d5e2de');
       this.hemiLight.intensity = 0.72;
+      this.sunLight.position.set(-14, 24, 16);
       this.sunLight.color.set('#fff8eb');
       this.sunLight.intensity = 1.18;
+      this.fillLight.color.set('#eef7ff');
       this.fillLight.intensity = 0.26;
+      this.interiorLanternLight.intensity = 0.35;
       this.warmLights.forEach((l) => (l.intensity = 0.24));
       VOXEL_GLOW_MAT.emissiveIntensity = 0.26;
+      this.bloomPass.strength = 0.14;
+      this.bloomPass.threshold = 0.92;
       if (this.duskWindowMat) {
         this.duskWindowMat.color.set('#bcd4dc');
         this.duskWindowMat.emissiveIntensity = 0.0;
       }
       this.sunbeams.forEach((b) => (b.visible = true));
     } else {
-      // Warm Golden Dusk street-corner atmosphere with glowing neighborhood windows!
-      this.scene.background = new THREE.Color('#d8b099');
-      if (this.scene.fog) this.scene.fog.color.set('#dfa98c');
-      this.ambientLight.color.set('#ffd9b3');
-      this.ambientLight.intensity = 0.26;
-      this.hemiLight.color.set('#b9bedd');
-      this.hemiLight.groundColor.set('#c49876');
-      this.hemiLight.intensity = 0.42;
-      this.sunLight.color.set('#ffb472');
-      this.sunLight.intensity = 0.94;
-      this.fillLight.intensity = 0.14;
-      this.warmLights.forEach((l) => (l.intensity = 2.15));
-      VOXEL_GLOW_MAT.emissiveIntensity = 1.55;
+      // ---- BLOCKBUSTER GOLDEN-HOUR SUNSET (17:45 MAKOTO SHINKAI CINEMA!) ----
+      this.scene.background = new THREE.Color('#df9c7e');
+      if (this.scene.fog) {
+        this.scene.fog.color.set('#e6a886');
+        this.scene.fog.near = 38;
+        this.scene.fog.far = 104;
+      }
+      this.renderer.toneMappingExposure = 1.08;
+      // Soft twilight violet-amber ambient & sky-to-terracotta hemisphere fill
+      this.ambientLight.color.set('#ffd2b0');
+      this.ambientLight.intensity = 0.22;
+      this.hemiLight.color.set('#8f95cc');
+      this.hemiLight.groundColor.set('#c98664');
+      this.hemiLight.intensity = 0.56;
+      // Low raking molten-gold setting sun casting dramatic long shadows across the street corner!
+      this.sunLight.position.set(22, 11.2, -19);
+      this.sunLight.color.set('#ffa95e');
+      this.sunLight.intensity = 1.65;
+      // Cool lavender-periwinkle twilight counter-rim fill from the opposite sky
+      this.fillLight.color.set('#9ab4f2');
+      this.fillLight.intensity = 0.38;
+      // Cozy glowing amber cafe interior + blooming streetlights & pendants!
+      this.interiorLanternLight.intensity = 3.2;
+      this.warmLights.forEach((l) => (l.intensity = 2.45));
+      VOXEL_GLOW_MAT.emissiveIntensity = 2.15;
+      this.bloomPass.strength = 0.34;
+      this.bloomPass.radius = 0.68;
+      this.bloomPass.threshold = 0.78;
       if (this.duskWindowMat) {
         this.duskWindowMat.color.set('#ffe0a8');
-        this.duskWindowMat.emissiveIntensity = 0.85;
+        this.duskWindowMat.emissiveIntensity = 1.35;
       }
       this.sunbeams.forEach((b) => (b.visible = false));
     }
@@ -1064,19 +1193,15 @@ export class KitchenScene {
     let desiredFov = 35;
 
     if (this.titleShowcase) {
-      // Steam-game cinematic low-angle street-corner hero framing (Rule of Thirds:
-      // COOL CORNER pavilion + pink parasols + trees sit gloriously in the right 2/3,
-      // leaving an airy sunlit left third for the sculptural title typography!)
-      desiredFov = 33;
-      const yaw = Math.PI - 0.56 + Math.sin(nowSec * 0.16) * 0.12 + this.titleParallaxX * 0.10;
-      const dist = this.width / Math.max(1, this.height) < 1.1 ? 24.5 : 20.6;
-      const pitch = 0.27 + Math.cos(nowSec * 0.13) * 0.025 + this.titleParallaxY * 0.05;
-      desiredTarget.set(-2.35, 1.75, 1.45);
-      desiredPos.set(
-        desiredTarget.x - Math.sin(yaw) * dist * Math.cos(pitch),
-        desiredTarget.y + Math.sin(pitch) * dist,
-        desiredTarget.z - Math.cos(yaw) * dist * Math.cos(pitch),
-      );
+      // ---- CINEMATIC GOLDEN-HOUR OPENING SHOT (SW CROSSWALK CRANE LOOKING NE TOWARD SETTING SUN!) ----
+      // Low dramatic angle across the curved street corner, glowing streetlamp, bicycle & pink parasols,
+      // framing the warm glowing COOL CORNER pavilion & rooftop ice-cream landmark against the apricot sun!
+      desiredFov = 34;
+      const driftX = Math.sin(nowSec * 0.18) * 1.15 + this.titleParallaxX * 0.85;
+      const driftY = Math.cos(nowSec * 0.14) * 0.28 - this.titleParallaxY * 0.45;
+      const distBoost = this.width / Math.max(1, this.height) < 1.1 ? 3.2 : 0;
+      desiredPos.set(-13.4 + driftX - distBoost * 0.6, 4.75 + driftY + distBoost * 0.25, 13.8 + distBoost * 0.7);
+      desiredTarget.set(-1.35 + this.titleParallaxX * 0.4, 2.38 - this.titleParallaxY * 0.22, -0.65);
     } else if (this.cameraMode === 'first') {
       desiredFov = 68;
       const eyeY = 1.50 + bob * 0.55;
@@ -1135,7 +1260,7 @@ export class KitchenScene {
 
     this.camera.position.set(this.curCamPos.x, this.curCamPos.y, this.curCamPos.z);
     this.camera.lookAt(this.curCamTarget.x, this.curCamTarget.y, this.curCamTarget.z);
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 
   setTitleShowcase(on: boolean): void {
@@ -1281,7 +1406,7 @@ export class KitchenScene {
   }
 
   captureSnapshot(): string {
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     return this.renderer.domElement.toDataURL('image/png');
   }
 
@@ -1292,5 +1417,8 @@ export class KitchenScene {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.composer.setSize(this.width, this.height);
+    this.bloomPass.setSize(this.width, this.height);
   }
 }

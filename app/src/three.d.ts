@@ -25,6 +25,7 @@ declare module 'three' {
     y: number;
     z: number;
     constructor(x?: number, y?: number, z?: number);
+    set(x: number, y: number, z: number): this;
   }
   export class Plane {
     constructor(normal?: Vector3, constant?: number);
@@ -215,6 +216,7 @@ declare module 'three' {
   export const NoToneMapping: number;
   export const RepeatWrapping: number;
   export const DoubleSide: number;
+  export const AdditiveBlending: number;
   export const REVISION: string;
   const _default: Record<string, unknown>;
   export default _default;
@@ -237,5 +239,41 @@ declare module 'three/examples/jsm/loaders/GLTFLoader.js' {
       onProgress?: (event: ProgressEvent) => void,
       onError?: (error: unknown) => void,
     ): void;
+  }
+}
+
+declare module 'three/examples/jsm/postprocessing/EffectComposer.js' {
+  import type { WebGLRenderer } from 'three';
+  export class EffectComposer {
+    constructor(renderer: WebGLRenderer);
+    addPass(pass: unknown): void;
+    setSize(w: number, h: number): void;
+    setPixelRatio(r: number): void;
+    render(): void;
+    dispose(): void;
+  }
+}
+
+declare module 'three/examples/jsm/postprocessing/RenderPass.js' {
+  import type { Camera, Scene } from 'three';
+  export class RenderPass {
+    constructor(scene: Scene, camera: Camera);
+  }
+}
+
+declare module 'three/examples/jsm/postprocessing/UnrealBloomPass.js' {
+  import type { Vector2 } from 'three';
+  export class UnrealBloomPass {
+    strength: number;
+    radius: number;
+    threshold: number;
+    constructor(resolution: Vector2, strength: number, radius: number, threshold: number);
+    setSize(w: number, h: number): void;
+  }
+}
+
+declare module 'three/examples/jsm/postprocessing/OutputPass.js' {
+  export class OutputPass {
+    constructor();
   }
 }

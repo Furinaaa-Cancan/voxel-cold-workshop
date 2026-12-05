@@ -331,11 +331,11 @@ export function buildCoolCornerStreetWorld(
     emissiveIntensity: 0.0,
   });
 
-  // ---- 1. WIDE SUNLIT URBAN ASPHALT & ROUNDED-CORNER LIMESTONE SIDEWALK ----
-  const roadGeo = new THREE.BoxGeometry(74, 0.28, 62);
-  const roadMat = new THREE.MeshStandardMaterial({ color: '#cfd4d8', roughness: 0.96 });
+  // ---- 1. VAST SUNLIT URBAN GROUND & ROUNDED-CORNER LIMESTONE SIDEWALK ----
+  const roadGeo = new THREE.BoxGeometry(140, 0.28, 140);
+  const roadMat = new THREE.MeshStandardMaterial({ color: '#c8cfd4', roughness: 0.96 });
   const road = new THREE.Mesh(roadGeo, roadMat);
-  road.position.set(-1.5, -0.30, 4.5);
+  road.position.set(0, -0.30, 0);
   road.receiveShadow = true;
   group.add(road);
 
@@ -618,6 +618,38 @@ export function buildCoolCornerStreetWorld(
       hw: (rotated ? nd : nw) / 2 + 0.25,
       hd: (rotated ? nw : nd) / 2 + 0.25,
     });
+  }
+
+  // ---- 9. DISTANT TWILIGHT CITY HORIZON SKYLINE (MELTS INTO SUNSET HAZE WITH GLOWING WINDOWS!) ----
+  const skylineMat = new THREE.MeshStandardMaterial({ color: '#c4b8bc', roughness: 0.96 });
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const towers: Array<[number, number, number, number, number]> = [
+    [-28, -26, 9, 18, 8],
+    [-16, -28, 11, 24, 9],
+    [-3, -30, 10, 16, 9],
+    [10, -29, 12, 27, 9],
+    [24, -26, 10, 20, 8],
+    [32, -14, 9, 22, 10],
+    [33, 2, 10, 17, 11],
+    [30, 18, 9, 15, 9],
+    [16, 30, 11, 19, 8],
+    [-2, 32, 12, 14, 8],
+    [-22, 28, 10, 18, 9],
+    [-32, 14, 9, 21, 10],
+    [-33, -6, 10, 16, 10],
+  ];
+  for (const [tx, tz, tw, th, td] of towers) {
+    const t = new THREE.Mesh(boxGeo, skylineMat);
+    t.scale.set(tw, th, td);
+    t.position.set(tx, th / 2 - 0.2, tz);
+    group.add(t);
+    // Warm sunlit/dusk lit window dots facing inward toward the corner!
+    for (let r = 0; r < 3; r++) {
+      const wMesh = new THREE.Mesh(boxGeo, duskWindowMat);
+      wMesh.scale.set(tw * 0.55, 0.55, td + 0.14);
+      wMesh.position.set(tx, th * (0.42 + r * 0.18), tz);
+      group.add(wMesh);
+    }
   }
 
   return { group, streetLights, colliders, swayNodes, duskWindowMat };

@@ -181,7 +181,7 @@ async function boot(): Promise<void> {
     el('card-btn').textContent = zh() ? '作品卡' : 'Card';
     el('photo-btn').textContent = zh() ? '摄影' : 'Photo';
     el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '开顶' : 'Open') : (zh() ? '屋顶' : 'Roof');
-    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Day') : (zh() ? '黄昏' : 'Dusk');
+    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Day') : (zh() ? '夕阳' : 'Sunset');
     el('sound-btn').textContent = zh() ? (soundOn ? '音效' : '静音') : soundOn ? 'Audio' : 'Muted';
     el('lang-btn').textContent = zh() ? 'EN' : '中文';
     el('lbl-interact').textContent = zh() ? '拿取' : 'Grab';
@@ -197,11 +197,11 @@ async function boot(): Promise<void> {
     const isDay = scene.getMood() === 'day';
     document.body.classList.toggle('mood-golden', !isDay);
     el('lbl-title-mood').textContent = isDay
-      ? (zh() ? '切换光影 · 暖光黄昏' : 'Atmosphere · Golden Dusk')
-      : (zh() ? '切换光影 · 晴朗日景' : 'Atmosphere · Daylight');
+      ? (zh() ? '切换光影 · 日暮夕阳' : 'Atmosphere · Golden Sunset')
+      : (zh() ? '切换光影 · 晴朗午后' : 'Atmosphere · Daylight');
     el('title-sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Muted';
     el('title-lang-btn').textContent = zh() ? 'EN' : '中文';
-    el('title-clock').textContent = isDay ? 'DAYLIGHT · 15:20' : 'GOLDEN DUSK · 18:45';
+    el('title-clock').textContent = isDay ? 'DAYLIGHT · 15:20' : 'SUNSET · 17:45';
     el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
     el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
     el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';

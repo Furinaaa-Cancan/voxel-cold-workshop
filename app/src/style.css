@@ -784,12 +784,12 @@ body.mood-golden .title-overlay {
   background:
     linear-gradient(
       96deg,
-      rgba(44, 34, 30, 0.78) 0%,
-      rgba(44, 34, 30, 0.44) 25%,
-      rgba(44, 34, 30, 0.08) 48%,
-      transparent 70%
+      rgba(34, 24, 34, 0.72) 0%,
+      rgba(42, 28, 36, 0.36) 24%,
+      rgba(48, 30, 34, 0.05) 46%,
+      transparent 66%
     ),
-    radial-gradient(ellipse at 72% 48%, transparent 48%, rgba(28, 20, 18, 0.28) 100%);
+    radial-gradient(ellipse at 70% 42%, transparent 46%, rgba(28, 18, 22, 0.30) 100%);
 }
 
 .title-overlay.leaving {
