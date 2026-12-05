@@ -5,11 +5,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AtlasIndex } from '../types.ts';
 import {
+  commandChefToTile,
   createKitchenGame,
   getTile,
   interactAction,
   interactPrimary,
   stepKitchen,
+  throwHeldItem,
   triggerDash,
 } from './kitchenSim.ts';
 
@@ -110,4 +112,35 @@ test('blender flags overblended if left running unattended', () => {
     stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
   }
   assert.equal(blender.blender?.overblended, true);
+});
+
+test('BFS pathfinding routes around central island cleanly to back fruit crates', () => {
+  const game = createKitchenGame(atlas, 'free');
+  // Chef starts south of the central island (5.5, 5.2); click crate at (2, 0) on the far north side
+  commandChefToTile(game, 2, 0);
+  assert.ok(game.chef.path.length > 0);
+  for (let i = 0; i < 120; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  assert.equal(game.chef.holding?.kind, 'whole_fruit');
+});
+
+test('parabolic throw launches chopped fruit straight into an open blender across the aisle', () => {
+  const game = createKitchenGame(atlas, 'free');
+  game.chef.x = 2.5;
+  game.chef.z = 2.5;
+  game.chef.facing = -Math.PI / 2; // facing west toward blender at (0, 2)
+  game.chef.holding = { kind: 'chopped_fruit', fruitId: 'MG-01_tommy_atkins', rinsed: true };
+  const threw = throwHeldItem(game);
+  assert.equal(threw, true);
+  assert.equal(game.chef.holding, null);
+  assert.equal(game.projectiles.length, 1);
+
+  for (let i = 0; i < 20; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  const blender = getTile(game, 0, 2)!;
+  assert.equal(game.projectiles.length, 0);
+  assert.equal(blender.blender?.fruits.length, 1);
+  assert.equal(blender.blender?.fruits[0].id, 'MG-01_tommy_atkins');
 });

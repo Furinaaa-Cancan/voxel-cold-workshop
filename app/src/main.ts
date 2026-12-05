@@ -4,14 +4,17 @@ import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
 import { BASE_LIQUIDS } from './simulation/engine.js';
 import {
   blenderTextureKey,
+  commandChefToTile,
   createKitchenGame,
   getFacingTile,
   interactAction,
   interactPrimary,
   setCrateFruit,
   stepKitchen,
+  throwHeldItem,
   triggerDash,
   type KitchenGameState,
+  type KitchenTile,
 } from './game/kitchenSim.js';
 import { loadProgress, saveProgress } from './game/orders.js';
 import { KitchenScene } from './scene/kitchenScene.js';
@@ -51,6 +54,7 @@ async function boot(): Promise<void> {
   let activeCrateSlot = 0;
   let searchQuery = '';
   let famFilter = 'all';
+  let hoveredTile: { x: number; z: number } | null = null;
 
   const synth = new WorkbenchSynth();
   let soundOn = true;
@@ -97,19 +101,33 @@ async function boot(): Promise<void> {
     return zh() ? fam?.zh ?? f.name : fam?.en ?? f.name;
   }
 
+  function stationLabel(tile: KitchenTile): string {
+    if (tile.kind === 'crate' && tile.crateSlot !== undefined) return fruitShortName(game.crateFruits[tile.crateSlot]);
+    if (tile.kind === 'sink') return zh() ? '冲洗水池' : 'Rinse Sink';
+    if (tile.kind === 'dispenser' && tile.baseId) return zh() ? BASE_LABEL[tile.baseId][1] : BASE_LABEL[tile.baseId][0];
+    if (tile.kind === 'cups') return zh() ? '玻璃杯架' : 'Glass Cups';
+    if (tile.kind === 'pass') return zh() ? '出餐传送带' : 'Serving Pass';
+    if (tile.kind === 'trash') return zh() ? '垃圾桶' : 'Trash';
+    if (tile.kind === 'blender') return zh() ? '搅拌机' : 'Blender';
+    if (tile.kind === 'chop') return zh() ? '切果案板' : 'Chop Board';
+    return '';
+  }
+
   function applyLocale(): void {
     document.documentElement.lang = zh() ? 'zh-CN' : 'en';
-    document.title = zh() ? '体素冷饮厨房 · 胡闹风 456 水果奶昔游戏' : 'Voxel Cold Workshop · 3D Voxel Kitchen Game';
-    el('brand-title').textContent = zh() ? '体素冷饮厨房' : 'Voxel Cold Kitchen';
+    document.title = zh() ? 'COOL CORNER · 体素冷饮厨房' : 'COOL CORNER · Voxel Cold Kitchen';
+    el('brand-title').textContent = zh() ? 'COOL CORNER · 冷饮厨房' : 'COOL CORNER';
     el('lbl-score').textContent = zh() ? '得分' : 'SCORE';
     el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
     el('mode-btn').textContent = mode === 'rush' ? (zh() ? '营业狂潮' : 'Kitchen Rush') : (zh() ? '自由厨房' : 'Free Kitchen');
     el('crates-btn').textContent = zh() ? '456 货架' : '456 Crates';
+    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Daylight') : (zh() ? '暖光黄昏' : 'Golden Dusk');
     el('sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Audio Off';
     el('lang-btn').textContent = zh() ? 'EN' : '中文';
     el('lbl-interact').textContent = zh() ? '拿取 / 放下' : 'Grab / Drop';
     el('lbl-action').textContent = zh() ? '切果 / 搅打' : 'Chop / Blend';
+    el('lbl-throw').textContent = zh() ? '抛扔' : 'Throw';
     el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
     el('modal-title').textContent = zh() ? '配置厨房 4 个水果货架' : 'Stock Your 4 Kitchen Fruit Crates';
@@ -131,8 +149,8 @@ async function boot(): Promise<void> {
   function renderOrders(): void {
     const bar = el('orders-bar');
     if (game.mode === 'free') {
-      bar.innerHTML = `<div class="order-card" style="width:auto;max-width:280px">
-        <div class="order-fruit-names">${zh() ? '自由厨房：任意混搭 1–3 种水果与基底，随时在「456 货架」更换全图鉴水果！' : 'Free Kitchen: Mix any 1–3 fruits & bases. Swap crates anytime in 456 Crates!'}</div>
+      bar.innerHTML = `<div class="order-card" style="width:auto;max-width:290px">
+        <div class="order-fruit-names">${zh() ? '自由厨房：任意混搭 1–3 种水果、按 Q 隔空抛果，点「456 货架」随时换全图鉴水果！' : 'Free Kitchen: Mix 1–3 fruits, press Q to toss across counters, swap all 456 fruits anytime!'}</div>
       </div>`;
       return;
     }
@@ -141,9 +159,7 @@ async function boot(): Promise<void> {
       .map((ord) => {
         const pct = Math.max(0, Math.min(100, (ord.timeLeft / ord.maxTime) * 100));
         const cls = pct < 28 ? 'low' : pct < 55 ? 'mid' : '';
-        const imgs = ord.fruitIds
-          .map((id) => `<img src="${thumbUrl(id)}" alt="${id}" />`)
-          .join('');
+        const imgs = ord.fruitIds.map((id) => `<img src="${thumbUrl(id)}" alt="${id}" />`).join('');
         const names = ord.fruitIds.map((id) => fruitShortName(id)).join(' + ');
         const baseColor = BASE_LIQUIDS[ord.base].color;
         const baseName = zh() ? BASE_LABEL[ord.base][1] : BASE_LABEL[ord.base][0];
@@ -176,25 +192,24 @@ async function boot(): Promise<void> {
       el('val-timer').textContent = `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
     }
 
-    // Dynamic contextual action hint based on what the chef is holding & facing!
     const tile = getFacingTile(game);
     const hold = game.chef.holding;
     let hint = zh()
-      ? 'WASD / 方向键自由跑动 · Shift 冲刺 · 或直接点击任意工位自动跑过去操作'
-      : 'WASD / Arrows to run · Shift Dash · Or click any station to walk & act';
+      ? 'WASD 跑动 · 点击任意工位自动绕岛寻路 · Q / 右键 抛扔水果 · 滚轮缩放'
+      : 'WASD run · Click any station to auto-route · Q / Right-click to toss · Scroll to zoom';
 
     if (tile) {
       if (tile.kind === 'crate' && tile.crateSlot !== undefined && !hold) {
         const name = fruitShortName(game.crateFruits[tile.crateSlot]);
         hint = zh() ? `按 [SPACE] 拿取「${name}」` : `Press [SPACE] to grab ${name}`;
       } else if (tile.kind === 'sink' && hold?.kind === 'whole_fruit') {
-        hint = zh() ? '按 [SPACE] 放入水池自动冲洗（洗净出杯额外加分！）' : 'Press [SPACE] to auto-rinse in sink (+bonus!)';
+        hint = zh() ? '按 [SPACE] 放入水池自动冲洗（洗净出杯额外加分！）' : 'Press [SPACE] to rinse in sink (+bonus!)';
       } else if (tile.kind === 'chop' && hold?.kind === 'whole_fruit' && !tile.item) {
-        hint = zh() ? '按 [SPACE] 放上案板，再按住 [E] 快速切果' : 'Press [SPACE] to place, then hold [E] to chop';
+        hint = zh() ? '按 [SPACE] 放上案板，按住 [E] 切果' : 'Press [SPACE] to place, hold [E] to chop';
       } else if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit') {
-        hint = zh() ? '按住或连按 [E] 切果成块！' : 'Hold or tap [E] to chop fruit!';
+        hint = zh() ? '按住或连按 [E] 切果成块！' : 'Hold or tap [E] to chop!';
       } else if (tile.kind === 'chop' && !hold && tile.item?.kind === 'chopped_fruit') {
-        hint = zh() ? '按 [SPACE] 端起果块，送去左侧搅拌机' : 'Press [SPACE] to pick up chopped fruit for blender';
+        hint = zh() ? '按 [SPACE] 端起果块（也可朝搅拌机按 [Q] 直接抛进去！）' : 'Press [SPACE] to pick up (or press [Q] to toss into blender!)';
       } else if (tile.kind === 'dispenser' && tile.baseId && !hold) {
         const b = zh() ? BASE_LABEL[tile.baseId][1] : BASE_LABEL[tile.baseId][0];
         hint = zh() ? `按 [SPACE] 接一壶「${b}」` : `Press [SPACE] to grab ${b} pitcher`;
@@ -203,20 +218,20 @@ async function boot(): Promise<void> {
         if (hold?.kind === 'chopped_fruit') {
           hint = zh() ? '按 [SPACE] 投入果块（最多混搭 3 种！）' : 'Press [SPACE] to add fruit chunks (up to 3!)';
         } else if (hold?.kind === 'base_pitcher') {
-          hint = zh() ? '按 [SPACE] 倒入乳基底' : 'Press [SPACE] to pour liquid base';
+          hint = zh() ? '按 [SPACE] 倒入乳基底' : 'Press [SPACE] to pour base';
         } else if (hold?.kind === 'cup_empty' && b.blendProgress >= 15) {
-          hint = zh() ? '按 [SPACE] 接满奶昔出杯！' : 'Press [SPACE] to pour milkshake into cup!';
+          hint = zh() ? '按 [SPACE] 接满奶昔出杯！' : 'Press [SPACE] to pour into cup!';
         } else if (b.fruits.length > 0 && !b.running && b.blendProgress === 0) {
-          hint = zh() ? '按 [E] 或 [SPACE] 启动搅拌机（它会自己运转，你可以去忙别的！）' : 'Press [E] to start blender (runs on its own while you prep!)';
+          hint = zh() ? '按 [E] 启动搅拌机（自动运转，你可以去忙下一单！）' : 'Press [E] to start blender!';
         } else if (b.running) {
-          hint = zh() ? '按 [E] 停机 · 或直接拿空杯过来接走（注意别过打！）' : 'Press [E] to stop · or grab an empty cup to pour before overflow!';
+          hint = zh() ? '按 [E] 停机 · 或拿空杯来接走（注意别过打！）' : 'Press [E] to stop · or pour with empty cup before overflow!';
         }
       } else if (tile.kind === 'cups' && !hold) {
-        hint = zh() ? '按 [SPACE] 拿一个冰镇玻璃杯' : 'Press [SPACE] to grab an empty glass cup';
+        hint = zh() ? '按 [SPACE] 拿一个冰镇玻璃杯' : 'Press [SPACE] to grab an empty cup';
       } else if (tile.kind === 'pass' && hold?.kind === 'cup_filled') {
-        hint = zh() ? '按 [SPACE] 立刻出餐交付订单！' : 'Press [SPACE] to serve milkshake at the pass!';
+        hint = zh() ? '按 [SPACE] 放上传送带出餐！' : 'Press [SPACE] to serve on the pass!';
       } else if (tile.kind === 'trash' && hold) {
-        hint = zh() ? '按 [SPACE] 丢弃手中物品' : 'Press [SPACE] to toss item in trash';
+        hint = zh() ? '按 [SPACE] 丢弃手中物品' : 'Press [SPACE] to toss in trash';
       }
     }
     el('action-hint').textContent = hint;
@@ -224,11 +239,12 @@ async function boot(): Promise<void> {
 
   function renderWorldOverlays(): void {
     const html: string[] = [];
+    const facing = getFacingTile(game);
 
     for (const tile of game.tiles) {
       if (tile.kind === 'floor' || tile.kind === 'counter') continue;
 
-      // 1. Live Progress HUDs for Chopping / Rinsing / Blenders
+      // 1. Always show clean progress HUDs for ACTIVELY working stations
       if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit' && tile.item.chopProgress > 0) {
         const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
         html.push(`<div class="station-hud" style="left:${pos.x}px;top:${pos.y}px">
@@ -240,7 +256,7 @@ async function boot(): Promise<void> {
 
       if (tile.kind === 'sink' && tile.item?.kind === 'whole_fruit') {
         const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
-        const pct = tile.item.rinsed ? 100 : Math.min(100, ((tile.rinseTimer ?? 0) / 1.35) * 100);
+        const pct = tile.item.rinsed ? 100 : Math.min(100, ((tile.rinseTimer ?? 0) / 1.3) * 100);
         html.push(`<div class="station-hud" style="left:${pos.x}px;top:${pos.y}px">
           <div class="station-hud-row"><span>${tile.item.rinsed ? (zh() ? '✓ 洗净' : '✓ CLEAN') : (zh() ? '冲洗中' : 'RINSING')}</span></div>
           <div class="mini-bar"><div class="mini-bar-fill ${tile.item.rinsed ? 'ready' : ''}" style="width:${pct.toFixed(0)}%"></div></div>
@@ -250,7 +266,7 @@ async function boot(): Promise<void> {
 
       if (tile.kind === 'blender' && tile.blender && (tile.blender.fruits.length > 0 || tile.blender.base)) {
         const b = tile.blender;
-        const pos = scene.projectTileTop(tile.x, tile.z, 1.95);
+        const pos = scene.projectTileTop(tile.x, tile.z, 1.98);
         const warn = b.blendProgress >= 90 || b.overblended;
         const tex = blenderTextureKey(b.blendProgress);
         const label = b.overblended
@@ -272,43 +288,26 @@ async function boot(): Promise<void> {
         continue;
       }
 
-      // 2. Subtle quiet station labels so players always know every station at a glance
-      let tag = '';
-      if (tile.kind === 'crate' && tile.crateSlot !== undefined) {
-        tag = fruitShortName(game.crateFruits[tile.crateSlot]);
-      } else if (tile.kind === 'sink') {
-        tag = zh() ? '水池' : 'Sink';
-      } else if (tile.kind === 'dispenser' && tile.baseId) {
-        tag = zh() ? BASE_LABEL[tile.baseId][1] : BASE_LABEL[tile.baseId][0];
-      } else if (tile.kind === 'cups') {
-        tag = zh() ? '杯架' : 'Cups';
-      } else if (tile.kind === 'pass' && tile.x === 7) {
-        tag = zh() ? '出餐口' : 'Serve';
-      } else if (tile.kind === 'trash') {
-        tag = zh() ? '垃圾桶' : 'Trash';
-      } else if (tile.kind === 'blender') {
-        tag = zh() ? '搅拌机' : 'Blender';
-      } else if (tile.kind === 'chop' && tile.x === 5) {
-        tag = zh() ? '切案' : 'Chop';
-      }
-
-      if (tag) {
-        const pos = scene.projectTileTop(tile.x, tile.z, tile.kind === 'crate' ? 1.55 : 1.38);
-        html.push(`<div class="station-tag" style="left:${pos.x}px;top:${pos.y}px">${tag}</div>`);
+      // 2. Clean zero-clutter labels: ONLY show a quiet paper tooltip for the faced OR hovered station!
+      const isFaced = facing && facing.x === tile.x && facing.z === tile.z;
+      const isHovered = hoveredTile && hoveredTile.x === tile.x && hoveredTile.z === tile.z;
+      if (isFaced || isHovered) {
+        const tag = stationLabel(tile);
+        if (tag) {
+          const pos = scene.projectTileTop(tile.x, tile.z, tile.kind === 'crate' ? 1.65 : 1.48);
+          html.push(`<div class="station-tag" style="left:${pos.x}px;top:${pos.y}px">${tag}</div>`);
+        }
       }
     }
 
     worldOverlay.innerHTML = html.join('');
   }
 
-  // ==================== 456-FRUIT CRATE STOCKING MODAL ====================
-
   function renderCratesModal(): void {
     el('codex-badge').textContent = zh()
       ? `图鉴已解锁 ${game.unlockedFamilies.length} / ${atlas.groups.length}`
       : `Codex ${game.unlockedFamilies.length} / ${atlas.groups.length}`;
 
-    // 4 active crate slots
     el('crate-slots').innerHTML = game.crateFruits
       .map((id, slot) => {
         const f = fruitMap.get(id);
@@ -330,7 +329,6 @@ async function boot(): Promise<void> {
       });
     });
 
-    // Family filter chips (highlighting unlocked codex families!)
     const unlockedSet = new Set(game.unlockedFamilies);
     el('atlas-families').innerHTML = [
       `<button type="button" class="fam-chip${famFilter === 'all' ? ' active' : ''}" data-fam="all">${zh() ? '全部 75 类' : 'All 75'}</button>`,
@@ -384,7 +382,7 @@ async function boot(): Promise<void> {
     renderHudNumbers();
   }
 
-  // ==================== INPUTS: KEYBOARD + MOUSE CLICK-TO-ACT ====================
+  // ==================== INPUTS ====================
 
   const keys = new Set<string>();
   window.addEventListener('keydown', (e) => {
@@ -402,26 +400,50 @@ async function boot(): Promise<void> {
     } else if (e.code === 'KeyE' || e.code === 'KeyF') {
       e.preventDefault();
       if (!e.repeat) interactAction(game, atlas);
+    } else if (e.code === 'KeyQ') {
+      e.preventDefault();
+      if (!e.repeat && !throwHeldItem(game)) {
+        showToast(zh() ? '对准空台面、案板或搅拌机按 Q 即可抛扔水果！' : 'Face a counter, board, or blender and press Q to toss!');
+      }
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       e.preventDefault();
       if (!e.repeat) triggerDash(game);
     }
   });
 
-  window.addEventListener('keyup', (e) => {
-    keys.delete(e.code);
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+  host.addEventListener('pointermove', (e) => {
+    hoveredTile = scene.pickTileAt(e.clientX, e.clientY);
   });
 
-  // Direct click on any 3D station -> Chef runs there and interacts!
   host.addEventListener('pointerdown', (e) => {
     if (!el('crates-modal').hidden || !el('shift-modal').hidden) return;
     unlockAudio();
+    // Right-click throws held fruit toward cursor!
+    if (e.button === 2) {
+      const hit = scene.pickTileAt(e.clientX, e.clientY);
+      if (hit) {
+        game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
+      }
+      throwHeldItem(game);
+      return;
+    }
     const hit = scene.pickTileAt(e.clientX, e.clientY);
     if (!hit) return;
-    game.chef.targetTile = { x: hit.x, z: hit.z, interactOnArrive: true };
+    commandChefToTile(game, hit.x, hit.z);
   });
 
-  // Arcade buttons
+  host.addEventListener('contextmenu', (e) => e.preventDefault());
+  host.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      scene.adjustZoom(e.deltaY * 0.0006);
+    },
+    { passive: false },
+  );
+
   el('btn-interact').addEventListener('click', () => {
     unlockAudio();
     interactPrimary(game, atlas);
@@ -429,6 +451,12 @@ async function boot(): Promise<void> {
   el('btn-action').addEventListener('click', () => {
     unlockAudio();
     interactAction(game, atlas);
+  });
+  el('btn-throw').addEventListener('click', () => {
+    unlockAudio();
+    if (!throwHeldItem(game)) {
+      showToast(zh() ? '端着水果面对空案板或搅拌机即可抛扔！' : 'Hold fruit facing a counter, board, or blender to toss!');
+    }
   });
   el('btn-dash').addEventListener('click', () => {
     unlockAudio();
@@ -438,7 +466,12 @@ async function boot(): Promise<void> {
 
   el('mode-btn').addEventListener('click', () => {
     restartGame(mode === 'rush' ? 'free' : 'rush');
-    showToast(mode === 'rush' ? (zh() ? '已切换：营业狂潮（3 分钟接单）' : 'Kitchen Rush (3-min shift)') : (zh() ? '已切换：自由厨房（无计时）' : 'Free Kitchen (no timer)'));
+    showToast(mode === 'rush' ? (zh() ? '已切换：营业狂潮（3 分钟）' : 'Kitchen Rush (3-min)') : (zh() ? '已切换：自由厨房' : 'Free Kitchen'));
+  });
+
+  el('mood-btn').addEventListener('click', () => {
+    scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
+    applyLocale();
   });
 
   el('crates-btn').addEventListener('click', () => {
@@ -484,12 +517,11 @@ async function boot(): Promise<void> {
 
   el('shift-retry').addEventListener('click', () => restartGame('rush'));
   el('shift-free').addEventListener('click', () => restartGame('free'));
-
   window.addEventListener('resize', () => scene.resize());
 
   applyLocale();
 
-  // ==================== MAIN 60FPS GAME LOOP ====================
+  // ==================== MAIN LOOP ====================
   let lastNow = performance.now();
   let lastHudSync = 0;
 
@@ -510,13 +542,12 @@ async function boot(): Promise<void> {
       stepKitchen(game, atlas, dt, { moveX, moveZ, holdingChop });
     }
 
-    // Consume events -> Audio + 3D particles + floating world popups
     if (game.events.length > 0) {
       const evs = game.events.splice(0, game.events.length);
       scene.consumeEvents(evs);
       for (const ev of evs) {
-        if (ev.type === 'pickup') synth.playPickup();
-        else if (ev.type === 'place') synth.playPlace();
+        if (ev.type === 'pickup' || ev.type === 'throw') synth.playPickup();
+        else if (ev.type === 'place' || ev.type === 'land') synth.playPlace();
         else if (ev.type === 'dash') synth.playDash();
         else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
         else if (ev.type === 'chop_done') {
@@ -535,7 +566,6 @@ async function boot(): Promise<void> {
         } else if (ev.type === 'serve_ok') {
           synth.playComboServe(ev.combo ?? 1);
           spawnWorldPop(ev.x, ev.z, ev.label ?? '+100');
-          // Save codex & stats
           const p = loadProgress();
           p.coins += Math.round((ev.score ?? 50) * 0.5);
           p.served += 1;
@@ -552,7 +582,6 @@ async function boot(): Promise<void> {
       }
     }
 
-    // Blender continuous motor hum if any blender is running
     const anyBlending = game.tiles.some((t) => t.kind === 'blender' && t.blender?.running);
     synth.update(22, anyBlending && !modalOpen, anyBlending ? 0.75 : 0, 80);
 

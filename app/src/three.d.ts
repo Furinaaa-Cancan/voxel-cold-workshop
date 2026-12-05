@@ -38,6 +38,17 @@ declare module 'three' {
     lerp(c: Color, alpha: number): this;
     convertSRGBToLinear(): this;
   }
+  export class Texture {
+    wrapS: number;
+    wrapT: number;
+    repeat: Vector2;
+    colorSpace: string;
+    needsUpdate: boolean;
+    dispose(): void;
+  }
+  export class CanvasTexture extends Texture {
+    constructor(canvas: HTMLCanvasElement);
+  }
   export class BufferGeometry {
     dispose(): void;
   }
@@ -46,6 +57,12 @@ declare module 'three' {
   }
   export class CylinderGeometry extends BufferGeometry {
     constructor(rt?: number, rb?: number, h?: number, segs?: number);
+  }
+  export class SphereGeometry extends BufferGeometry {
+    constructor(r?: number, ws?: number, hs?: number);
+  }
+  export class ConeGeometry extends BufferGeometry {
+    constructor(r?: number, h?: number, segs?: number);
   }
   export class PlaneGeometry extends BufferGeometry {
     constructor(w?: number, h?: number);
@@ -60,18 +77,26 @@ declare module 'three' {
   }
   export class MeshBasicMaterial extends Material {
     color: Color;
+    map?: Texture | null;
     constructor(params?: Record<string, unknown>);
   }
   export class MeshStandardMaterial extends Material {
     color: Color;
+    map?: Texture | null;
     roughness: number;
     metalness: number;
-    emissive?: Color;
-    emissiveIntensity?: number;
+    emissive: Color;
+    emissiveIntensity: number;
     constructor(params?: Record<string, unknown>);
   }
   export class ShadowMaterial extends Material {
     constructor(params?: Record<string, unknown>);
+  }
+  export class Fog {
+    color: Color;
+    near: number;
+    far: number;
+    constructor(color: string | number, near?: number, far?: number);
   }
   export class Object3D {
     name: string;
@@ -91,6 +116,7 @@ declare module 'three' {
   export class Group extends Object3D {}
   export class Scene extends Object3D {
     background: Color | null;
+    fog: Fog | null;
   }
   export class Camera extends Object3D {}
   export class PerspectiveCamera extends Camera {
@@ -100,6 +126,8 @@ declare module 'three' {
     updateProjectionMatrix(): void;
   }
   export class Light extends Object3D {
+    color: Color;
+    intensity: number;
     castShadow: boolean;
     shadow: {
       mapSize: { set(w: number, h: number): void };
@@ -111,10 +139,16 @@ declare module 'three' {
     constructor(color?: string | number, intensity?: number);
   }
   export class HemisphereLight extends Light {
+    groundColor: Color;
     constructor(sky?: string | number, ground?: string | number, intensity?: number);
   }
   export class DirectionalLight extends Light {
     constructor(color?: string | number, intensity?: number);
+  }
+  export class PointLight extends Light {
+    distance: number;
+    decay: number;
+    constructor(color?: string | number, intensity?: number, distance?: number, decay?: number);
   }
   export class Mesh extends Object3D {
     isMesh: boolean;
@@ -135,6 +169,7 @@ declare module 'three' {
     domElement: HTMLCanvasElement;
     outputColorSpace: string;
     toneMapping: number;
+    toneMappingExposure: number;
     shadowMap: { enabled: boolean; type: number };
     constructor(params?: Record<string, unknown>);
     setPixelRatio(r: number): void;
@@ -145,7 +180,9 @@ declare module 'three' {
   }
   export const SRGBColorSpace: string;
   export const PCFSoftShadowMap: number;
+  export const ACESFilmicToneMapping: number;
   export const NoToneMapping: number;
+  export const RepeatWrapping: number;
   export const DoubleSide: number;
   export const REVISION: string;
   const _default: Record<string, unknown>;

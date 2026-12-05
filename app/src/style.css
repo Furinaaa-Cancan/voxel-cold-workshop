@@ -1,13 +1,14 @@
 :root {
-  --paper: #f3ede0;
-  --sheet: rgba(251, 248, 240, 0.94);
-  --ink: #2c4335;
-  --muted: #7f8976;
-  --accent: #637d4a;
-  --pale: #e6ecdb;
-  --line: #d8dacb;
-  --warn: #c75b46;
-  --gold: #c89742;
+  --paper: #eef4f6;
+  --sheet: rgba(252, 249, 243, 0.92);
+  --ink: #2e4236;
+  --muted: #7f8c81;
+  --accent: #749862;
+  --blush: #f2b8b5;
+  --pale: #ebf2e4;
+  --line: #e2dcd0;
+  --warn: #d46252;
+  --gold: #cf9c46;
   --font: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', Arial, sans-serif;
   --serif: 'Songti SC', 'STSong', Georgia, serif;
 }
@@ -234,10 +235,10 @@ button {
   gap: 2px;
   transform: rotate(-4deg);
 }
-.brand-symbol i:nth-child(1) { background: #a9b679; }
-.brand-symbol i:nth-child(2) { background: #dfbf8e; }
-.brand-symbol i:nth-child(3) { background: #69885e; }
-.brand-symbol i:nth-child(4) { background: #8bada0; }
+.brand-symbol i:nth-child(1) { background: #f2b8b5; }
+.brand-symbol i:nth-child(2) { background: #e8cfa9; }
+.brand-symbol i:nth-child(3) { background: #81a66b; }
+.brand-symbol i:nth-child(4) { background: #a8d2e0; }
 
 /* Overcooked Order Cards */
 .orders-bar {
