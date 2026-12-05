@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WorldCollider } from '../game/kitchenSim.ts';
 import { buildVoxelMonstera, buildVoxelPlanter } from './voxelBotanical.ts';
 import {
   VOXEL_GLASS_MAT,
@@ -105,6 +106,7 @@ export interface ArchitectureResult {
   interiorLights: THREE.PointLight[];
   sunbeams: THREE.Mesh[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  colliders: WorldCollider[];
 }
 
 /**
@@ -125,6 +127,7 @@ export function buildCoolCornerArchitecture(
   group.name = 'cool_corner_architecture';
   const interiorLights: THREE.PointLight[] = [];
   const sunbeams: THREE.Mesh[] = [];
+  const colliders: WorldCollider[] = [];
 
   // Generous architectural footprint enclosing the 12x7 kitchen ([-6..6, -3.5..3.5])
   // PLUS West window bar & East indoor banquette seating!
@@ -395,11 +398,36 @@ export function buildCoolCornerArchitecture(
   fullRoofGroup.visible = false;
   group.add(fullRoofGroup);
 
+  // Register exact solid architectural wall & indoor furniture colliders!
+  colliders.push(
+    // Back plaster wall
+    { kind: 'box', cx: (minX + maxX) / 2, cz: minZ - 0.10, hw: (maxX - minX) / 2 + 0.18, hd: 0.22 },
+    // East plaster wall + upholstered banquette
+    { kind: 'box', cx: maxX - 0.18, cz: (minZ + maxZ) / 2, hw: 0.58, hd: (maxZ - minZ) / 2 + 0.15 },
+    // West glass storefront wall
+    { kind: 'box', cx: minX, cz: (minZ + cornerCz) / 2, hw: 0.18, hd: (cornerCz - minZ) / 2 + 0.15 },
+    // Curved corner glass wall arc
+    { kind: 'arc', cx: cornerCx, cz: cornerCz, rIn: cornerR - 0.18, rOut: cornerR + 0.18, a0: Math.PI * 0.5, a1: Math.PI },
+    // Exterior bronze support column
+    { kind: 'circle', cx: maxX - 0.1, cz: maxZ + 0.85, r: 0.22 },
+    // West window oak bar + 2 stools
+    { kind: 'box', cx: minX + 0.52, cz: -0.75, hw: 0.52, hd: 1.25 },
+    // Indoor bistro tables & chairs
+    { kind: 'circle', cx: maxX - 1.38, cz: -1.25, r: 0.55 },
+    { kind: 'circle', cx: maxX - 2.18, cz: -1.25, r: 0.34 },
+    { kind: 'circle', cx: maxX - 1.38, cz: 1.45, r: 0.55 },
+    { kind: 'circle', cx: maxX - 2.18, cz: 1.45, r: 0.34 },
+    // Indoor potted monsteras
+    { kind: 'circle', cx: minX + 0.65, cz: minZ + 0.72, r: 0.42 },
+    { kind: 'circle', cx: maxX - 0.65, cz: minZ + 0.72, r: 0.42 },
+  );
+
   return {
     group,
     fullRoofGroup,
     interiorLights,
     sunbeams,
     bounds: { minX, maxX, minZ, maxZ },
+    colliders,
   };
 }

@@ -5,6 +5,7 @@ import {
   GRID_W,
   buildBlenderMixConfig,
   getFacingTile,
+  setWorldColliders,
   type HoldItem,
   type KitchenEvent,
   type KitchenGameState,
@@ -36,6 +37,7 @@ import {
 import { buildCoolCornerStreetWorld } from './voxelStreet.ts';
 
 export type LightingMood = 'day' | 'golden';
+export type CameraMode = 'iso' | 'third' | 'first';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -120,6 +122,7 @@ export class KitchenScene {
   private mood: LightingMood = 'day';
 
   private chefRig: VoxelChefRig;
+  private fpHandAnchor: THREE.Group;
   private lastChefHoldSig = '';
 
   private highlightGroup: THREE.Group;
@@ -144,9 +147,17 @@ export class KitchenScene {
 
   private width = 1;
   private height = 1;
-  // Classic COOL CORNER front-left 3/4 architectural hero angle!
-  private camOrbit = -0.26;
+  // Unrestricted 360-degree camera state across Iso / Third-Person / First-Person!
+  private cameraMode: CameraMode = 'iso';
+  // camYaw = direction camera is looking in radians (Math.PI = looking North -Z, matching chef.facing!)
+  private camYaw = Math.PI - 0.26;
+  private camPitch = 0.64; // iso/third elevation angle above horizon
+  private fpPitch = -0.10; // first-person look up/down pitch
   private camZoom = 1.02;
+  private thirdDist = 4.6;
+  private curCamPos = new THREE.Vector3(-4, 14, 17);
+  private curCamTarget = new THREE.Vector3(0.5, 0.75, 0.15);
+  private camInitialized = false;
   private shakeIntensity = 0;
   private titleShowcase = false;
 
@@ -167,9 +178,17 @@ export class KitchenScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#dceef5');
-    this.scene.fog = new THREE.Fog('#dceef5', 34, 68);
+    this.scene.fog = new THREE.Fog('#dceef5', 52, 118);
 
-    this.camera = new THREE.PerspectiveCamera(35, 1, 0.2, 140);
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.12, 180);
+    this.scene.add(this.camera);
+
+    // First-person held-item hand viewmodel attached to camera
+    this.fpHandAnchor = new THREE.Group();
+    this.fpHandAnchor.position.set(0.36, -0.34, -0.72);
+    this.fpHandAnchor.scale.setScalar(0.68);
+    this.fpHandAnchor.visible = false;
+    this.camera.add(this.fpHandAnchor);
 
     // ---- CRISP WARM DAYLIGHT LIGHTING (NO PLASTIC GLARE, RICH SOFT VOXEL SHADOWS) ----
     this.ambientLight = new THREE.AmbientLight('#fffaf2', 0.34);
@@ -179,24 +198,24 @@ export class KitchenScene {
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight('#fff8eb', 1.18);
-    this.sunLight.position.set(-11, 21, 13);
+    this.sunLight.position.set(-14, 24, 16);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.left = -20;
-    this.sunLight.shadow.camera.right = 20;
-    this.sunLight.shadow.camera.top = 18;
-    this.sunLight.shadow.camera.bottom = -18;
+    this.sunLight.shadow.camera.left = -28;
+    this.sunLight.shadow.camera.right = 28;
+    this.sunLight.shadow.camera.top = 26;
+    this.sunLight.shadow.camera.bottom = -26;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 64;
+    this.sunLight.shadow.camera.far = 84;
     this.sunLight.shadow.bias = -0.00025;
-    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.DirectionalLight('#eef7ff', 0.26);
     this.fillLight.position.set(12, 10, -9);
     this.scene.add(this.fillLight);
 
-    // ---- BUILD THE COMPLETE FINE-VOXEL COOL CORNER WORLD ----
+    // ---- BUILD THE COMPLETE FINE-VOXEL COOL CORNER WORLD + REGISTER SOLID COLLIDERS ----
     const arch = buildCoolCornerArchitecture(GRID_W, GRID_H);
     this.scene.add(arch.group);
     this.fullRoofGroup = arch.fullRoofGroup;
@@ -211,6 +230,7 @@ export class KitchenScene {
     );
     this.scene.add(street.group);
     this.warmLights.push(...street.streetLights);
+    setWorldColliders([...arch.colliders, ...street.colliders]);
 
     // Subtle matte voxel corner brackets for facing & hover feedback
     this.highlightGroup = this.createBracketHighlight('#79a87c', 0.88);
@@ -657,6 +677,20 @@ export class KitchenScene {
     if (holdSig !== this.lastChefHoldSig) {
       this.lastChefHoldSig = holdSig;
       this.populateItemMesh(this.chefRig.holdAnchor, state.chef.holding);
+      this.populateItemMesh(this.fpHandAnchor, state.chef.holding);
+    }
+
+    // Hide chef body in First-Person and animate subtle hand viewmodel sway
+    const isFP = !this.titleShowcase && this.cameraMode === 'first';
+    this.chefRig.root.visible = !isFP;
+    this.fpHandAnchor.visible = isFP && state.chef.holding !== null;
+    if (this.fpHandAnchor.visible) {
+      this.fpHandAnchor.position.set(
+        0.36 + (moving ? Math.cos(state.chef.walkCycle * 0.5) * 0.025 : 0),
+        -0.34 + bob * 0.35 + Math.sin(bounce * Math.PI) * 0.08,
+        -0.72 + Math.sin(bounce * Math.PI) * 0.06,
+      );
+      this.fpHandAnchor.rotation.y = Math.sin(nowSec * 1.6) * 0.12;
     }
 
     // 2. Facing 4-corner bracket highlight
@@ -872,7 +906,7 @@ export class KitchenScene {
       p.mesh.scale.setScalar(Math.max(0.005, s));
     }
 
-    // 8. Architectural Three-Quarter Street-Corner Camera
+    // 8. Smooth Multi-Mode Camera (Free 360° Isometric / Third-Person Chase / First-Person Eyes)
     if (this.shakeIntensity > 0.002) {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4);
     } else {
@@ -881,21 +915,115 @@ export class KitchenScene {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const syShake = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetX = this.titleShowcase ? 0.8 : cx * 0.24 + 0.55;
-    const targetZ = this.titleShowcase ? 0.3 : cz * 0.16 + 0.15;
-    const baseDist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.2) * (this.titleShowcase ? 1.18 : this.camZoom);
-    const az = this.titleShowcase ? -0.34 + Math.sin(nowSec * 0.25) * 0.36 : this.camOrbit;
-    this.camera.position.set(
-      targetX + Math.sin(az) * baseDist * 0.76 + sx,
-      (this.titleShowcase ? 12.2 : 14.4 * this.camZoom) + syShake,
-      targetZ + Math.cos(az) * baseDist * 0.76,
-    );
-    this.camera.lookAt(targetX, 0.75, targetZ);
+    const desiredPos = new THREE.Vector3();
+    const desiredTarget = new THREE.Vector3();
+    let desiredFov = 35;
+
+    if (this.titleShowcase) {
+      desiredFov = 35;
+      const yaw = Math.PI - 0.34 + Math.sin(nowSec * 0.25) * 0.42;
+      const dist = (this.width / Math.max(1, this.height) < 1.1 ? 26.5 : 23.0);
+      const pitch = 0.54;
+      desiredTarget.set(0.8, 0.8, 0.3);
+      desiredPos.set(
+        desiredTarget.x - Math.sin(yaw) * dist * Math.cos(pitch),
+        desiredTarget.y + Math.sin(pitch) * dist,
+        desiredTarget.z - Math.cos(yaw) * dist * Math.cos(pitch),
+      );
+    } else if (this.cameraMode === 'first') {
+      desiredFov = 68;
+      const eyeY = 1.50 + bob * 0.55;
+      desiredPos.set(cx + sx * 0.35, eyeY + syShake * 0.35, cz);
+      const cosP = Math.cos(this.fpPitch);
+      desiredTarget.set(
+        cx + Math.sin(this.camYaw) * cosP * 4.0,
+        eyeY + Math.sin(this.fpPitch) * 4.0,
+        cz + Math.cos(this.camYaw) * cosP * 4.0,
+      );
+    } else if (this.cameraMode === 'third') {
+      desiredFov = 52;
+      const pitch = Math.max(0.18, Math.min(1.05, this.camPitch));
+      const dist = this.thirdDist;
+      desiredTarget.set(cx + Math.sin(this.camYaw) * 0.55, 1.32, cz + Math.cos(this.camYaw) * 0.55);
+      desiredPos.set(
+        desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx * 0.5,
+        Math.max(0.55, desiredTarget.y + Math.sin(pitch) * dist) + syShake * 0.5,
+        desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch),
+      );
+    } else {
+      desiredFov = 35;
+      const pitch = Math.max(0.24, Math.min(1.22, this.camPitch));
+      const dist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.4) * this.camZoom;
+      desiredTarget.set(cx * 0.34 + 0.5, 0.8, cz * 0.28 + 0.2);
+      desiredPos.set(
+        desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx,
+        desiredTarget.y + Math.sin(pitch) * dist + syShake,
+        desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch),
+      );
+    }
+
+    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+      this.camera.fov += (desiredFov - this.camera.fov) * Math.min(1, dt * 10);
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (!this.camInitialized || this.cameraMode === 'first') {
+      this.curCamPos.set(desiredPos.x, desiredPos.y, desiredPos.z);
+      this.curCamTarget.set(desiredTarget.x, desiredTarget.y, desiredTarget.z);
+      this.camInitialized = true;
+    } else {
+      const k = Math.min(1, dt * 11);
+      this.curCamPos.x += (desiredPos.x - this.curCamPos.x) * k;
+      this.curCamPos.y += (desiredPos.y - this.curCamPos.y) * k;
+      this.curCamPos.z += (desiredPos.z - this.curCamPos.z) * k;
+      this.curCamTarget.x += (desiredTarget.x - this.curCamTarget.x) * k;
+      this.curCamTarget.y += (desiredTarget.y - this.curCamTarget.y) * k;
+      this.curCamTarget.z += (desiredTarget.z - this.curCamTarget.z) * k;
+    }
+
+    this.camera.position.set(this.curCamPos.x, this.curCamPos.y, this.curCamPos.z);
+    this.camera.lookAt(this.curCamTarget.x, this.curCamTarget.y, this.curCamTarget.z);
     this.renderer.render(this.scene, this.camera);
   }
 
   setTitleShowcase(on: boolean): void {
     this.titleShowcase = on;
+  }
+
+  setCameraMode(mode: CameraMode, chefFacing?: number): void {
+    this.cameraMode = mode;
+    if (mode === 'third') {
+      if (chefFacing !== undefined) this.camYaw = chefFacing;
+      this.camPitch = 0.34;
+      this.thirdDist = 4.6;
+      this.setFullRoof(true);
+    } else if (mode === 'first') {
+      if (chefFacing !== undefined) this.camYaw = chefFacing;
+      this.fpPitch = -0.10;
+      this.setFullRoof(true);
+    } else {
+      this.camPitch = 0.64;
+      this.setFullRoof(false);
+    }
+  }
+
+  getCameraMode(): CameraMode {
+    return this.cameraMode;
+  }
+
+  getCameraYaw(): number {
+    return this.camYaw;
+  }
+
+  rotateCamera(deltaYaw: number, deltaPitch: number): void {
+    this.camYaw += deltaYaw;
+    if (this.cameraMode === 'first') {
+      this.fpPitch = Math.max(-0.72, Math.min(0.68, this.fpPitch + deltaPitch));
+    } else if (this.cameraMode === 'third') {
+      this.camPitch = Math.max(0.18, Math.min(1.05, this.camPitch + deltaPitch));
+    } else {
+      this.camPitch = Math.max(0.24, Math.min(1.22, this.camPitch + deltaPitch));
+    }
   }
 
   setHoveredTile(tile: { x: number; z: number } | null): void {
@@ -933,22 +1061,24 @@ export class KitchenScene {
     return { x: gx, z: gz };
   }
 
-  projectTileTop(tx: number, tz: number, y = 1.9): { x: number; y: number } {
+  projectTileTop(tx: number, tz: number, y = 1.9): { x: number; y: number; visible: boolean } {
     const [wx, wz] = gridToWorld(tx + 0.5, tz + 0.5);
     const v = new THREE.Vector3(wx, y, wz);
     v.project(this.camera);
+    const visible = v.z >= -1 && v.z <= 1 && v.x >= -1.1 && v.x <= 1.1 && v.y >= -1.1 && v.y <= 1.1;
     return {
       x: ((v.x + 1) * 0.5) * this.width,
       y: ((1 - v.y) * 0.5) * this.height,
+      visible,
     };
   }
 
   adjustZoom(delta: number): void {
-    this.camZoom = Math.max(0.65, Math.min(1.55, this.camZoom + delta));
-  }
-
-  setOrbit(delta: number): void {
-    this.camOrbit = Math.max(-0.88, Math.min(0.88, delta));
+    if (this.cameraMode === 'third') {
+      this.thirdDist = Math.max(2.3, Math.min(9.5, this.thirdDist + delta * 5.2));
+    } else if (this.cameraMode === 'iso') {
+      this.camZoom = Math.max(0.52, Math.min(1.75, this.camZoom + delta));
+    }
   }
 
   resize(): void {

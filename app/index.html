@@ -14,6 +14,7 @@
     <div id="canvas-host" class="canvas-host"></div>
     <div id="world-overlay" class="world-overlay" aria-hidden="true"></div>
     <div id="float-pops" class="float-pops" aria-hidden="true"></div>
+    <div id="fp-crosshair" class="fp-crosshair" hidden aria-hidden="true"></div>
   </div>
 
   <!-- TOP HUD: Overcooked Orders (Left) + Score/Controls (Right) -->
@@ -34,51 +35,41 @@
       </div>
 
       <div class="hud-buttons">
-        <button id="mode-btn" class="hud-btn active" type="button">营业狂潮</button>
-        <button id="crates-btn" class="hud-btn" type="button">456 货架</button>
-        <button id="roof-btn" class="hud-btn" type="button">完整屋顶</button>
+        <button id="cam-btn" class="hud-btn active" type="button" title="切换视角 (V)">俯视</button>
+        <button id="mode-btn" class="hud-btn" type="button">营业</button>
+        <button id="crates-btn" class="hud-btn" type="button">456</button>
+        <button id="roof-btn" class="hud-btn" type="button">屋顶</button>
         <button id="mood-btn" class="hud-btn" type="button">日景</button>
-        <button id="sound-btn" class="hud-btn active" type="button">音效 开</button>
+        <button id="sound-btn" class="hud-btn active" type="button">音效</button>
         <button id="lang-btn" class="hud-btn" type="button">EN</button>
-        <a class="hud-btn" href="https://github.com/Furinaaa-Cancan/voxel-cold-workshop" target="_blank" rel="noreferrer">GitHub</a>
       </div>
     </div>
   </header>
 
-  <!-- BOTTOM HUD: Facing Action Prompt + Touch/Mouse Arcade Buttons -->
+  <!-- BOTTOM HUD: Minimal Context Prompt + Arcade Buttons -->
   <footer class="hud-bottom">
-    <div id="action-hint" class="action-hint">WASD 移动 · 点击任意工位小厨师自动寻路 · Q 抛扔水果</div>
+    <div id="action-hint" class="action-hint" hidden></div>
     <div class="arcade-pad">
-      <button id="btn-interact" class="pad-btn primary" type="button"><span id="lbl-interact">拿取 / 放下</span> <kbd>SPACE</kbd></button>
-      <button id="btn-action" class="pad-btn" type="button"><span id="lbl-action">切果 / 搅打</span> <kbd>E</kbd></button>
+      <button id="btn-interact" class="pad-btn primary" type="button"><span id="lbl-interact">拿取</span> <kbd>SPACE</kbd></button>
+      <button id="btn-action" class="pad-btn" type="button"><span id="lbl-action">切打</span> <kbd>E</kbd></button>
       <button id="btn-throw" class="pad-btn" type="button"><span id="lbl-throw">抛扔</span> <kbd>Q</kbd></button>
       <button id="btn-dash" class="pad-btn" type="button"><span id="lbl-dash">冲刺</span> <kbd>SHIFT</kbd></button>
       <button id="btn-restart" class="pad-btn subtle" type="button"><span id="lbl-restart">重开</span></button>
     </div>
   </footer>
 
-  <!-- TITLE / LANDING OVERLAY OVER LIVE ORBITING 3D COOL CORNER -->
+  <!-- MINIMAL TITLE OVERLAY OVER LIVE ORBITING 3D COOL CORNER -->
   <div id="title-overlay" class="title-overlay">
     <div class="title-card">
       <div class="title-badge">
         <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span id="title-eyebrow">COOL CORNER · 456 VOXEL FRUITS</span>
+        <span id="title-eyebrow">COOL CORNER</span>
       </div>
-      <h1 id="title-heading">街角冷饮工坊</h1>
-      <p id="title-desc">一座由 456 款开源 3D 体素水果驱动的胡闹厨房式冷饮平台。跑动、切果、隔空抛投、双搅拌机并行出杯，或自由检视全部 75 类水果模型。</p>
-      <div class="flow-ribbon" id="flow-ribbon">
-        <span><b>01</b><small>货架取果</small></span>
-        <i>→</i>
-        <span><b>02</b><small>案板切块</small></span>
-        <i>→</i>
-        <span><b>03</b><small>投料搅打</small></span>
-        <i>→</i>
-        <span><b>04</b><small>装杯出餐</small></span>
-      </div>
+      <h1 id="title-heading">体素冷饮工坊</h1>
       <div class="title-actions">
-        <button id="start-rush" class="pad-btn primary" type="button">开始营业狂潮</button>
-        <button id="start-free" class="pad-btn" type="button">自由厨房</button>
-        <button id="start-atlas" class="pad-btn" type="button">456 水果 3D 图鉴</button>
+        <button id="start-rush" class="pad-btn primary" type="button">开始营业</button>
+        <button id="start-free" class="pad-btn" type="button">自由漫游</button>
+        <button id="start-atlas" class="pad-btn" type="button">456 图鉴</button>
       </div>
     </div>
   </div>

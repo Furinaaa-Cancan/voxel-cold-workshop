@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WorldCollider } from '../game/kitchenSim.ts';
 import {
   buildVoxelCurvedCornerPlanter,
   buildVoxelMonstera,
@@ -252,16 +253,53 @@ function buildVoxelNeighborBuilding(
   return g;
 }
 
+function buildVoxelParkBench(): THREE.Group {
+  const g = new THREE.Group();
+  const L = new VoxelLattice(0.045);
+  // Cast-bronze side legs & armrests
+  for (const sx of [-0.72, 0.72]) {
+    L.fillBox(sx, 0.22, 0.16, 0.09, 0.44, 0.09, P.charcoal);
+    L.fillBox(sx, 0.22, -0.18, 0.09, 0.44, 0.09, P.charcoal);
+    L.fillBox(sx, 0.62, -0.22, 0.09, 0.42, 0.09, P.charcoal);
+    L.fillBox(sx, 0.56, 0.0, 0.08, 0.06, 0.46, P.bronze, { overwrite: true });
+  }
+  // Warm blonde-oak slatted seat & backrest
+  L.fillBox(0, 0.44, 0.02, 1.66, 0.08, 0.44, P.wood, { overwrite: true });
+  L.fillBox(0, 0.72, -0.22, 1.66, 0.26, 0.08, P.wood, { overwrite: true });
+  g.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_park_bench', dropBottomAtZero: true }));
+  return g;
+}
+
+function buildVoxelFountain(): THREE.Group {
+  const g = new THREE.Group();
+  const L = new VoxelLattice(0.085);
+  // Outer octagonal-round limestone fountain basin rim
+  L.fillCylinder(0, 0, 0, 1.85, 1.88, 0.52, P.trough, { hollow: true, wall: 2 });
+  L.fillCylinder(0, 0.50, 0, 1.92, 1.92, 0.10, P.coping, { overwrite: true, hollow: true, wall: 2 });
+  // Sparkling sunlit aqua voxel water pool
+  L.fillCylinder(0, 0.14, 0, 1.64, 1.64, 0.28, ['#9ed9e8', '#b2e3ef', '#8ecfe0'], { overwrite: true });
+  // Tiered limestone pedestal + top water bowl + rising water jet
+  L.fillCylinder(0, 0.16, 0, 0.44, 0.34, 0.96, P.trough, { overwrite: true });
+  L.fillCylinder(0, 1.04, 0, 0.88, 0.96, 0.20, P.coping, { overwrite: true });
+  L.fillCylinder(0, 1.18, 0, 0.74, 0.74, 0.10, ['#b6e6f2', '#d2f2fa'], { overwrite: true });
+  L.fillCylinder(0, 1.24, 0, 0.18, 0.12, 0.44, ['#d4f4fc', '#eefbff'], { overwrite: true });
+  L.fillEllipsoid(0, 1.72, 0, 0.28, 0.18, 0.28, ['#e8faff', '#c4edf8'], 0.2, undefined, true);
+  g.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_fountain', dropBottomAtZero: true }));
+  return g;
+}
+
 export interface StreetEnvironmentResult {
   group: THREE.Group;
   streetLights: THREE.PointLight[];
+  colliders: WorldCollider[];
 }
 
 /**
- * Builds the complete, lush, voxel-crafted COOL CORNER street-corner neighborhood:
- * rounded limestone sidewalk, 2 intersecting streets with zebra crosswalks, curved corner
- * planter & bench, 5 multi-branch voxel street trees, pink parasols & bistro tables,
- * Shanghai corner street sign, A-frame menu, vintage bicycle, lampposts, and warm city backdrop!
+ * Builds the complete, expanded, fully-collidable COOL CORNER urban street-corner world:
+ * - Rounded limestone sidewalk terrace & 2 intersecting city streets with zebra crosswalks
+ * - Opposite South Pocket Park Plaza (tiered voxel fountain, park benches, trees, lampposts)
+ * - Opposite West Tree-Lined Boulevard promenade & East garden terrace
+ * - Every outdoor prop & building registers an exact WorldCollider so the chef never clips!
  */
 export function buildCoolCornerStreetWorld(
   shopMinX: number,
@@ -272,19 +310,20 @@ export function buildCoolCornerStreetWorld(
   const group = new THREE.Group();
   group.name = 'cool_corner_street_world';
   const streetLights: THREE.PointLight[] = [];
+  const colliders: WorldCollider[] = [];
 
-  // ---- 1. SUNLIT URBAN ASPHALT & ROUNDED-CORNER LIMESTONE SIDEWALK ----
-  const roadGeo = new THREE.BoxGeometry(46, 0.28, 38);
+  // ---- 1. WIDE SUNLIT URBAN ASPHALT & ROUNDED-CORNER LIMESTONE SIDEWALK ----
+  const roadGeo = new THREE.BoxGeometry(74, 0.28, 62);
   const roadMat = new THREE.MeshStandardMaterial({ color: '#cfd4d8', roughness: 0.96 });
   const road = new THREE.Mesh(roadGeo, roadMat);
-  road.position.set(1.0, -0.30, 1.5);
+  road.position.set(-1.5, -0.30, 4.5);
   road.receiveShadow = true;
   group.add(road);
 
   // Rounded-corner limestone sidewalk terrace wrapping the entire COOL CORNER pavilion!
   const terraceOffset = 3.0;
   const swMinX = shopMinX - terraceOffset; // -10.45
-  const swMaxX = shopMaxX + 2.4;           // +11.60
+  const swMaxX = shopMaxX + 5.2;           // +14.40 (wider East garden terrace!)
   const swMinZ = shopMinZ - 1.5;           // -5.22
   const swMaxZ = shopMaxZ + terraceOffset; // +7.45
   const cornerR = 4.5;
@@ -302,7 +341,6 @@ export function buildCoolCornerStreetWorld(
     for (let iz = gz0; iz <= gz1; iz++) {
       const wx = ix * u;
       const wz = iz * u;
-      // Clip front-left corner into a smooth voxel curve!
       if (wx < cornerCx && wz > cornerCz) {
         const d = Math.hypot(wx - cornerCx, wz - cornerCz);
         if (d > cornerR) continue;
@@ -311,26 +349,65 @@ export function buildCoolCornerStreetWorld(
         continue;
       }
       const isEdge = ix === gx0 || ix === gx1 || iz === gz0 || iz === gz1;
-      // Subtle 1.2m paver tile seam variation
       const seam = (Math.abs(ix) % 5 === 0 || Math.abs(iz) % 5 === 0);
       S.set(ix, -1, iz, isEdge ? P.curb : seam ? P.coping : P.sidewalk);
     }
   }
+
+  // ---- EXPANDED OPPOSITE SOUTH POCKET PARK PLAZA (z = +11.6 .. +19.2) ----
+  const pkMinX = -11.4;
+  const pkMaxX = 16.0;
+  const pkMinZ = 11.4;
+  const pkMaxZ = 19.2;
+  for (let ix = Math.round(pkMinX / u); ix <= Math.round(pkMaxX / u); ix++) {
+    for (let iz = Math.round(pkMinZ / u); iz <= Math.round(pkMaxZ / u); iz++) {
+      const isEdge =
+        ix === Math.round(pkMinX / u) ||
+        ix === Math.round(pkMaxX / u) ||
+        iz === Math.round(pkMinZ / u) ||
+        iz === Math.round(pkMaxZ / u);
+      const checker = (Math.floor((ix + 200) / 4) + Math.floor((iz + 200) / 4)) % 2 === 0;
+      S.set(ix, -1, iz, isEdge ? P.curb : checker ? P.sidewalk : P.floor);
+    }
+  }
+
+  // ---- EXPANDED OPPOSITE WEST BOULEVARD PROMENADE (x = -21.5 .. -14.4) ----
+  const wbMinX = -21.5;
+  const wbMaxX = -14.4;
+  const wbMinZ = -8.5;
+  const wbMaxZ = 19.2;
+  for (let ix = Math.round(wbMinX / u); ix <= Math.round(wbMaxX / u); ix++) {
+    for (let iz = Math.round(wbMinZ / u); iz <= Math.round(wbMaxZ / u); iz++) {
+      const isEdge =
+        ix === Math.round(wbMinX / u) ||
+        ix === Math.round(wbMaxX / u) ||
+        iz === Math.round(wbMinZ / u) ||
+        iz === Math.round(wbMaxZ / u);
+      const seam = (Math.abs(ix) % 5 === 0 || Math.abs(iz) % 5 === 0);
+      S.set(ix, -1, iz, isEdge ? P.curb : seam ? P.coping : P.sidewalk);
+    }
+  }
+
   const sidewalkMesh = S.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_sidewalk', castShadow: false, receiveShadow: true });
   sidewalkMesh.position.y = 0.04;
   group.add(sidewalkMesh);
 
   // ---- 2. VOXEL ZEBRA CROSSWALKS (BOTH MAIN STREET & SIDE STREET!) ----
   const Z = new VoxelLattice(0.16, true);
-  // Main street crosswalk along South (+Z)
-  for (let i = 0; i < 8; i++) {
-    Z.fillBox(-4.4 + i * 0.96, -0.15, swMaxZ + 2.0, 0.48, 0.04, 2.8, P.marking);
+  // Main street crosswalk connecting COOL CORNER to the South Pocket Park!
+  for (let i = 0; i < 9; i++) {
+    Z.fillBox(-4.6 + i * 0.96, -0.15, swMaxZ + 1.95, 0.48, 0.04, 3.0, P.marking);
   }
-  // Side street crosswalk along West (-X)
-  for (let i = 0; i < 6; i++) {
-    Z.fillBox(swMinX - 2.0, -0.15, -2.4 + i * 0.96, 2.6, 0.04, 0.48, P.marking);
+  // Side street crosswalk connecting COOL CORNER to the West Boulevard!
+  for (let i = 0; i < 7; i++) {
+    Z.fillBox(swMinX - 1.95, -0.15, -2.8 + i * 0.96, 3.0, 0.04, 0.48, P.marking);
   }
-  // Bronze-collared street bollards framing the curved sidewalk corner
+  // Dashed street centerlines along both avenues
+  for (let x = -22; x <= 20; x += 3.2) {
+    if (x > -15 && x < 5.5) continue;
+    Z.fillBox(x, -0.15, swMaxZ + 1.95, 1.5, 0.03, 0.18, P.marking);
+  }
+  // Bronze-collared street bollards framing the curved sidewalk corner (with exact colliders!)
   const bollardCoords: Array<[number, number]> = [
     [swMinX + 0.45, -1.8],
     [swMinX + 0.50, 1.5],
@@ -338,52 +415,109 @@ export function buildCoolCornerStreetWorld(
     [-2.5, swMaxZ - 0.45],
     [2.6, swMaxZ - 0.45],
     [7.2, swMaxZ - 0.45],
+    [11.8, swMaxZ - 0.45],
   ];
   for (const [bx, bz] of bollardCoords) {
     Z.fillCylinder(bx, -0.02, bz, 0.08, 0.075, 0.82, P.charcoal);
     Z.fillCylinder(bx, 0.62, bz, 0.085, 0.085, 0.12, P.brass, { overwrite: true });
+    colliders.push({ kind: 'circle', cx: bx, cz: bz, r: 0.24 });
   }
   group.add(Z.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_crosswalks_bollards', castShadow: true, receiveShadow: true }));
 
-  // ---- 3. SIGNATURE CURVED CORNER PLANTER & TIMBER BENCH (ZERO OVERLAP WITH GLASS CORNER!) ----
+  // ---- 3. SIGNATURE CURVED CORNER PLANTER & TIMBER BENCH (WITH EXACT ARC COLLIDER!) ----
+  const cpRadius = cornerR - 1.35;
   const curvedPlanter = buildVoxelCurvedCornerPlanter(
     cornerCx,
     cornerCz,
-    cornerR - 1.35,
+    cpRadius,
     Math.PI * 0.56,
     Math.PI * 0.94,
   );
   group.add(curvedPlanter);
+  colliders.push({
+    kind: 'arc',
+    cx: cornerCx,
+    cz: cornerCz,
+    rIn: cpRadius - 0.36,
+    rOut: cpRadius + 0.96,
+    a0: Math.PI * 0.55,
+    a1: Math.PI * 0.95,
+  });
 
-  // Additional stone trough planters framing the terrace
-  const pFront = buildVoxelPlanter(2.4, 0.62, 0.48, 101, 'lavender');
-  pFront.position.set(1.2, 0, swMaxZ - 0.72);
-  const pRight = buildVoxelPlanter(0.65, 2.8, 0.48, 203, 'blossom');
-  pRight.position.set(swMaxX - 0.75, 0, 1.0);
-  const pBack = buildVoxelPlanter(2.2, 0.65, 0.48, 307, 'lavender');
-  pBack.position.set(-8.6, 0, -4.4);
-  group.add(pFront, pRight, pBack);
+  // Additional stone trough planters framing the terrace & pocket park (all with exact box colliders!)
+  const planters: Array<[number, number, number, number, number, 'lavender' | 'blossom']> = [
+    [1.2, swMaxZ - 0.72, 2.4, 0.62, 101, 'lavender'],
+    [swMaxX - 0.75, 1.0, 0.65, 2.8, 203, 'blossom'],
+    [-8.6, -4.4, 2.2, 0.65, 307, 'lavender'],
+    [-6.2, 12.2, 3.0, 0.68, 317, 'lavender'],
+    [8.2, 12.2, 3.0, 0.68, 331, 'blossom'],
+    [-15.3, 1.2, 0.68, 3.0, 347, 'lavender'],
+  ];
+  for (const [px, pz, pw, pd, seed, fl] of planters) {
+    const p = buildVoxelPlanter(pw, pd, 0.48, seed, fl);
+    p.position.set(px, 0, pz);
+    group.add(p);
+    colliders.push({ kind: 'box', cx: px, cz: pz, hw: pw / 2 + 0.12, hd: pd / 2 + 0.12 });
+  }
 
-  // ---- 4. OUTDOOR TERRACE PASTEL PARASOLS & BISTRO SEATING ----
+  // ---- 4. OUTDOOR TERRACE PASTEL PARASOLS & BISTRO SEATING (WITH SOLID COLLIDERS!) ----
   const patioCoords: Array<[number, number, number]> = [
     [-8.95, -0.6, 0.25],
     [4.8, swMaxZ - 1.55, -0.35],
     [-1.4, swMaxZ - 1.55, 0.22],
+    [11.9, 1.6, -0.18],
+    [11.9, -1.8, 0.32],
   ];
   for (const [px, pz, rot] of patioCoords) {
     const set = buildVoxelPatioSet();
     set.position.set(px, 0, pz);
     set.rotation.y = rot;
     group.add(set);
+    // Solid collider covering the bistro table & chairs under each parasol
+    colliders.push({ kind: 'circle', cx: px, cz: pz, r: 0.96 });
   }
 
-  // ---- 5. LUSH MULTI-BRANCH VOXEL STREET TREES (CASTING DAPPLED SUNLIGHT!) ----
+  // ---- 5. SOUTH POCKET PARK FOUNTAIN & PARK BENCHES (WITH SOLID COLLIDERS!) ----
+  const fountain = buildVoxelFountain();
+  fountain.position.set(1.2, 0, 15.2);
+  group.add(fountain);
+  colliders.push({ kind: 'circle', cx: 1.2, cz: 15.2, r: 2.02 });
+
+  const benchSpecs: Array<[number, number, number]> = [
+    [-2.8, 15.2, Math.PI / 2],
+    [5.2, 15.2, -Math.PI / 2],
+    [1.2, 12.5, 0],
+    [-16.4, 5.2, Math.PI / 2],
+    [-16.4, -2.0, Math.PI / 2],
+  ];
+  for (const [bx, bz, rot] of benchSpecs) {
+    const bench = buildVoxelParkBench();
+    bench.position.set(bx, 0, bz);
+    bench.rotation.y = rot;
+    group.add(bench);
+    const rotated = Math.abs(Math.sin(rot)) > 0.7;
+    colliders.push({
+      kind: 'box',
+      cx: bx,
+      cz: bz,
+      hw: rotated ? 0.42 : 0.92,
+      hd: rotated ? 0.92 : 0.42,
+    });
+  }
+
+  // ---- 6. LUSH MULTI-BRANCH VOXEL STREET & PARK TREES (WITH SOLID TREE-PIT COLLIDERS!) ----
   const treeSpecs: Array<[number, number, number, number]> = [
     [-9.1, -3.8, 6.4, 11],
-    [10.4, 5.4, 6.6, 29],
-    [10.5, -3.9, 6.1, 47],
-    [-11.8, 5.4, 5.8, 63],
+    [13.1, 5.6, 6.6, 29],
+    [13.2, -3.9, 6.1, 47],
+    [-15.6, 8.6, 6.2, 63],
     [2.4, -6.2, 6.5, 83],
+    // Opposite South Pocket Park & West Boulevard trees!
+    [-9.4, 13.6, 6.8, 97],
+    [11.8, 13.8, 6.5, 109],
+    [-3.8, 17.8, 6.2, 127],
+    [6.6, 17.6, 6.4, 139],
+    [-15.6, -5.6, 6.3, 151],
   ];
   for (const [tx, tz, th, seed] of treeSpecs) {
     const pit = buildVoxelPlanter(1.25, 1.25, 0.34, seed + 5, 'none', 0.14);
@@ -391,50 +525,80 @@ export function buildCoolCornerStreetWorld(
     const tree = buildVoxelStreetTree(th, seed);
     tree.position.set(tx, 0.32, tz);
     group.add(pit, tree);
+    colliders.push({ kind: 'box', cx: tx, cz: tz, hw: 0.72, hd: 0.72 });
   }
 
-  // ---- 6. CHARMING STREET LIFE: SHANGHAI STREET SIGN, A-FRAME, BICYCLE, LAMPS, MONSTERA ----
+  // ---- 7. CHARMING STREET LIFE: SHANGHAI SIGN, A-FRAME, BICYCLES, LAMPS, MONSTERAS ----
   const streetSign = buildVoxelStreetSign();
   streetSign.position.set(8.4, 0, swMaxZ - 0.85);
   streetSign.rotation.y = -0.18;
   group.add(streetSign);
+  colliders.push({ kind: 'circle', cx: 8.4, cz: swMaxZ - 0.85, r: 0.30 });
 
   const aFrame = buildVoxelAFrameSign();
   aFrame.position.set(-3.9, 0, swMaxZ - 1.75);
   aFrame.rotation.y = -0.22;
   group.add(aFrame);
+  colliders.push({ kind: 'circle', cx: -3.9, cz: swMaxZ - 1.75, r: 0.42 });
 
-  const bike = buildVoxelBicycle();
-  bike.position.set(-8.9, 0, 2.45);
-  bike.rotation.y = 0.72;
-  group.add(bike);
+  const bikeSpecs: Array<[number, number, number]> = [
+    [-8.9, 2.45, 0.72],
+    [-15.6, 12.8, -0.35],
+  ];
+  for (const [bx, bz, rot] of bikeSpecs) {
+    const bike = buildVoxelBicycle();
+    bike.position.set(bx, 0, bz);
+    bike.rotation.y = rot;
+    group.add(bike);
+    colliders.push({ kind: 'circle', cx: bx, cz: bz, r: 0.65 });
+  }
 
-  for (const [lx, lz] of [[swMinX + 0.90, 3.0], [10.4, swMaxZ - 0.90]] as Array<[number, number]>) {
+  const lampCoords: Array<[number, number]> = [
+    [swMinX + 0.90, 3.0],
+    [13.2, swMaxZ - 0.90],
+    [-6.0, 15.2],
+    [8.6, 15.2],
+    [-15.4, 2.8],
+  ];
+  for (const [lx, lz] of lampCoords) {
     const lamp = buildVoxelStreetLamp();
     lamp.group.position.set(lx, 0, lz);
     group.add(lamp.group);
     streetLights.push(lamp.light);
+    colliders.push({ kind: 'circle', cx: lx, cz: lz, r: 0.28 });
   }
 
-  // Potted voxel monsteras welcoming guests at the terrace doorway
   for (const [mx, mz, sc] of [[-5.6, 5.1, 1.05], [8.6, 5.0, 1.1]] as Array<[number, number, number]>) {
     const m = buildVoxelMonstera(sc);
     m.position.set(mx, 0, mz);
     group.add(m);
+    colliders.push({ kind: 'circle', cx: mx, cz: mz, r: 0.44 });
   }
 
-  // ---- 7. WARM SHANGHAI-STYLE NEIGHBORING CITY CORNER BUILDINGS (BACKGROUND HORIZON) ----
-  const neighbors: Array<[number, number, number, number, number, boolean, 'blush' | 'sage']> = [
-    [-8.8, -11.4, 6.2, 9.6, 4.4, false, 'blush'],
-    [-1.2, -12.2, 7.6, 11.8, 4.6, true, 'sage'],
-    [6.8, -11.6, 6.4, 8.8, 4.4, false, 'blush'],
-    [15.4, -3.5, 4.8, 10.2, 9.6, true, 'sage'],
+  // ---- 8. WARM SHANGHAI-STYLE NEIGHBORING CITY CORNER BUILDINGS (ALL COLLIDABLE!) ----
+  const neighbors: Array<[number, number, number, number, number, boolean, 'blush' | 'sage', number]> = [
+    [-9.2, -11.4, 6.4, 9.6, 4.4, false, 'blush', 0],
+    [-1.2, -12.2, 7.8, 11.8, 4.6, true, 'sage', 0],
+    [7.0, -11.6, 6.6, 8.8, 4.4, false, 'blush', 0],
+    [17.8, -3.5, 4.8, 10.2, 9.6, true, 'sage', -Math.PI / 2],
+    // West boulevard corner shopfronts facing East toward COOL CORNER!
+    [-20.6, -2.5, 6.8, 9.2, 4.6, true, 'blush', Math.PI / 2],
+    [-20.6, 7.2, 7.2, 10.4, 4.6, false, 'sage', Math.PI / 2],
   ];
-  for (const [nx, nz, nw, nh, nd, warm, awn] of neighbors) {
+  for (const [nx, nz, nw, nh, nd, warm, awn, rotY] of neighbors) {
     const b = buildVoxelNeighborBuilding(nw, nh, nd, warm, awn);
     b.position.set(nx, -0.14, nz);
+    b.rotation.y = rotY;
     group.add(b);
+    const rotated = Math.abs(Math.sin(rotY)) > 0.7;
+    colliders.push({
+      kind: 'box',
+      cx: nx,
+      cz: nz,
+      hw: (rotated ? nd : nw) / 2 + 0.25,
+      hd: (rotated ? nw : nd) / 2 + 0.25,
+    });
   }
 
-  return { group, streetLights };
+  return { group, streetLights, colliders };
 }

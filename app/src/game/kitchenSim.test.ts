@@ -10,6 +10,7 @@ import {
   getTile,
   interactAction,
   interactPrimary,
+  setWorldColliders,
   stepKitchen,
   throwHeldItem,
   triggerDash,
@@ -172,4 +173,20 @@ test('clicking a chopping board with whole fruit places and auto-chops to 100%',
   }
   const board = getTile(game, 2, 3)!;
   assert.equal(board.item?.kind, 'chopped_fruit');
+});
+
+test('outdoor terrace exploration respects solid WorldColliders (parasols, trees, planters)', () => {
+  const game = createKitchenGame(atlas, 'free');
+  // Place a solid parasol collider at world (0, 6.0) -> grid (6.0, 9.5)
+  setWorldColliders([{ kind: 'circle', cx: 0, cz: 6.0, r: 1.0 }]);
+  game.chef.x = 6.0;
+  game.chef.z = 7.6;
+  // Walk south toward the parasol at grid z = 9.5
+  for (let i = 0; i < 60; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 1, holdingChop: false });
+  }
+  // Chef moved freely onto the terrace (z > 7.6), but stopped solidly before entering the parasol radius!
+  assert.ok(game.chef.z > 7.8, `Chef should walk onto terrace: z=${game.chef.z}`);
+  assert.ok(game.chef.z < 8.5, `Chef clipped into outdoor parasol collider: z=${game.chef.z}`);
+  setWorldColliders([]);
 });

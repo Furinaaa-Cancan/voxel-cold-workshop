@@ -424,6 +424,60 @@ export function getFacingTile(state: KitchenGameState): KitchenTile | null {
   return best;
 }
 
+export type WorldCollider =
+  | { kind: 'box'; cx: number; cz: number; hw: number; hd: number }
+  | { kind: 'circle'; cx: number; cz: number; r: number }
+  | { kind: 'arc'; cx: number; cz: number; rIn: number; rOut: number; a0: number; a1: number };
+
+let activeWorldColliders: WorldCollider[] = [];
+
+export function setWorldColliders(colliders: WorldCollider[]): void {
+  activeWorldColliders = colliders;
+}
+
+function hitsWorldCollider(wx: number, wz: number): boolean {
+  for (let i = 0; i < activeWorldColliders.length; i++) {
+    const c = activeWorldColliders[i]!;
+    if (c.kind === 'box') {
+      if (Math.abs(wx - c.cx) < c.hw && Math.abs(wz - c.cz) < c.hd) return true;
+    } else if (c.kind === 'circle') {
+      const dx = wx - c.cx;
+      const dz = wz - c.cz;
+      if (dx * dx + dz * dz < c.r * c.r) return true;
+    } else {
+      const dx = wx - c.cx;
+      const dz = wz - c.cz;
+      const d = Math.hypot(dx, dz);
+      if (d >= c.rIn && d <= c.rOut) {
+        let ang = Math.atan2(dz, dx);
+        if (ang < c.a0 - 0.001) ang += Math.PI * 2;
+        if (ang >= c.a0 && ang <= c.a1) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isPointWalkable(state: KitchenGameState, gx: number, gz: number): boolean {
+  // 1. Inside the 12x7 kitchen grid, solid station tiles always block movement
+  if (gx >= 0 && gx < state.width && gz >= 0 && gz < state.height) {
+    const t = getTile(state, Math.floor(gx), Math.floor(gz));
+    if (!t || t.kind !== 'floor') return false;
+  }
+
+  // 2. Expanded COOL CORNER City-Corner Block (world coordinates!)
+  const wx = gx - state.width / 2;
+  const wz = gz - state.height / 2;
+
+  // Outer explorable neighborhood bounds (spanning both streets + opposite pocket park!)
+  if (wx < -20.5 || wx > 17.5 || wz < -9.2 || wz > 18.2) return false;
+
+  // Solid architectural walls & every indoor/outdoor prop collider!
+  if (hitsWorldCollider(wx, wz)) return false;
+
+  return true;
+}
+
 function isWalkable(state: KitchenGameState, wx: number, wz: number): boolean {
   const radius = 0.27;
   for (const [cx, cz] of [
@@ -432,8 +486,7 @@ function isWalkable(state: KitchenGameState, wx: number, wz: number): boolean {
     [wx - radius, wz + radius],
     [wx + radius, wz + radius],
   ]) {
-    const t = getTile(state, Math.floor(cx), Math.floor(cz));
-    if (!t || t.kind !== 'floor') return false;
+    if (!isPointWalkable(state, cx, cz)) return false;
   }
   return true;
 }
@@ -900,7 +953,7 @@ export function stepKitchen(
   state: KitchenGameState,
   atlas: AtlasIndex,
   dt: number,
-  input: { moveX: number; moveZ: number; holdingChop: boolean },
+  input: { moveX: number; moveZ: number; holdingChop: boolean; lockFacing?: number },
 ): void {
   if (state.shiftOver) return;
   const clampedDt = Math.min(0.05, Math.max(0, dt));
@@ -962,12 +1015,14 @@ export function stepKitchen(
     const nz = mz / len;
     chef.vx = nx * speed;
     chef.vz = nz * speed;
-    // Smooth shortest-angle facing turn
-    const targetAng = Math.atan2(nx, nz);
-    let diff = targetAng - chef.facing;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    chef.facing += diff * Math.min(1, clampedDt * 16);
+    // Smooth shortest-angle facing turn (unless first-person gaze locks facing)
+    if (input.lockFacing === undefined) {
+      const targetAng = Math.atan2(nx, nz);
+      let diff = targetAng - chef.facing;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      chef.facing += diff * Math.min(1, clampedDt * 16);
+    }
 
     chef.walkCycle += clampedDt * (chef.dashTimer > 0 ? 19 : 12);
 
@@ -978,6 +1033,10 @@ export function stepKitchen(
   } else {
     chef.vx = 0;
     chef.vz = 0;
+  }
+
+  if (input.lockFacing !== undefined) {
+    chef.facing = input.lockFacing;
   }
 
   // 2. Continuous hold-to-chop (E key OR click-to-chop autopilot)

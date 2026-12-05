@@ -934,6 +934,45 @@ button {
   transform: translate(-50%, 0);
 }
 
+.fp-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.fp-crosshair::before,
+.fp-crosshair::after {
+  content: '';
+  position: absolute;
+  background: rgba(54, 79, 62, 0.72);
+  box-shadow: 0 0 0 1px rgba(255, 252, 245, 0.85);
+}
+
+.fp-crosshair::before {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-50%);
+}
+
+.fp-crosshair::after {
+  top: 50%;
+  left: 0;
+  width: 14px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.action-hint[hidden] {
+  display: none;
+}
+
 @media (max-width: 720px) {
   .crate-slots {
     grid-template-columns: repeat(2, 1fr);

@@ -17,7 +17,7 @@ import {
   type KitchenTile,
 } from './game/kitchenSim.js';
 import { loadProgress, saveProgress } from './game/orders.js';
-import { KitchenScene } from './scene/kitchenScene.js';
+import { KitchenScene, type CameraMode } from './scene/kitchenScene.js';
 import { FruitInspectorViewer } from './scene/fruitPreview.js';
 import { WorkbenchSynth } from './audio/synth.js';
 import { detectLocale } from './i18n/translations.js';
@@ -91,6 +91,7 @@ async function boot(): Promise<void> {
 
   function spawnWorldPop(tx: number, tz: number, text: string, miss = false): void {
     const pos = scene.projectTileTop(tx - 0.5, tz - 0.5, 1.9);
+    if (!pos.visible) return;
     const node = document.createElement('div');
     node.className = `float-pop${miss ? ' miss' : ''}`;
     node.style.left = `${pos.x}px`;
@@ -119,44 +120,58 @@ async function boot(): Promise<void> {
     return '';
   }
 
+  function cameraModeLabel(m: CameraMode): string {
+    if (m === 'third') return zh() ? '第三人称' : '3rd Person';
+    if (m === 'first') return zh() ? '第一人称' : '1st Person';
+    return zh() ? '俯视' : 'Isometric';
+  }
+
+  function cycleCameraMode(): void {
+    const order: CameraMode[] = ['iso', 'third', 'first'];
+    const cur = scene.getCameraMode();
+    const next = order[(order.indexOf(cur) + 1) % order.length]!;
+    scene.setCameraMode(next, game.chef.facing);
+    el('fp-crosshair').hidden = next !== 'first' || onTitleScreen;
+    el('roof-btn').classList.toggle('active', scene.getFullRoof());
+    applyLocale();
+  }
+
   function applyLocale(): void {
     document.documentElement.lang = zh() ? 'zh-CN' : 'en';
-    document.title = zh() ? 'COOL CORNER · 体素冷饮厨房' : 'COOL CORNER · Voxel Cold Kitchen';
-    el('brand-title').textContent = zh() ? 'COOL CORNER · 冷饮厨房' : 'COOL CORNER';
+    document.title = zh() ? 'COOL CORNER · 体素冷饮工坊' : 'COOL CORNER · Voxel Cold Workshop';
+    el('brand-title').textContent = 'COOL CORNER';
     el('lbl-score').textContent = zh() ? '得分' : 'SCORE';
     el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
-    el('mode-btn').textContent = mode === 'rush' ? (zh() ? '营业狂潮' : 'Kitchen Rush') : (zh() ? '自由厨房' : 'Free Kitchen');
-    el('crates-btn').textContent = zh() ? '456 货架' : '456 Crates';
-    el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '打开屋顶' : 'Cutaway Roof') : (zh() ? '完整屋顶' : 'Full Roof');
-    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Daylight') : (zh() ? '暖光黄昏' : 'Golden Dusk');
-    el('sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Audio Off';
+    el('cam-btn').textContent = cameraModeLabel(scene.getCameraMode());
+    el('mode-btn').textContent = mode === 'rush' ? (zh() ? '营业' : 'Rush') : (zh() ? '自由' : 'Free');
+    el('crates-btn').textContent = '456';
+    el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '开顶' : 'Open') : (zh() ? '屋顶' : 'Roof');
+    el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Day') : (zh() ? '黄昏' : 'Dusk');
+    el('sound-btn').textContent = zh() ? (soundOn ? '音效' : '静音') : soundOn ? 'Audio' : 'Muted';
     el('lang-btn').textContent = zh() ? 'EN' : '中文';
-    el('lbl-interact').textContent = zh() ? '拿取 / 放下' : 'Grab / Drop';
-    el('lbl-action').textContent = zh() ? '切果 / 搅打' : 'Chop / Blend';
+    el('lbl-interact').textContent = zh() ? '拿取' : 'Grab';
+    el('lbl-action').textContent = zh() ? '切打' : 'Act';
     el('lbl-throw').textContent = zh() ? '抛扔' : 'Throw';
     el('lbl-dash').textContent = zh() ? '冲刺' : 'Dash';
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
-    el('modal-title').textContent = zh() ? '456 水果 3D 图鉴与厨房货架' : '456 Fruit 3D Atlas & Kitchen Crates';
-    el('title-heading').textContent = zh() ? 'COOL CORNER · 街角冷饮工坊' : 'COOL CORNER · Cold Kitchen';
-    el('title-desc').textContent = zh()
-      ? '一座由 456 款开源 3D 体素水果驱动的胡闹厨房式冷饮平台。跑动、切果、隔空抛投、双搅拌机并行出杯，或自由检视全部 75 类水果模型。'
-      : 'An Overcooked-style 3D cold-drink kitchen powered by 456 open-source CC BY 4.0 voxel fruit models across 75 families.';
-    el('start-rush').textContent = zh() ? '开始营业狂潮' : 'Start Kitchen Rush';
-    el('start-free').textContent = zh() ? '自由厨房' : 'Free Kitchen';
-    el('start-atlas').textContent = zh() ? '456 水果 3D 图鉴' : '3D Fruit Atlas';
+    el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
+    el('title-heading').textContent = zh() ? '体素冷饮工坊' : 'Voxel Cold Workshop';
+    el('start-rush').textContent = zh() ? '开始营业' : 'Kitchen Rush';
+    el('start-free').textContent = zh() ? '自由漫游' : 'Free Roam';
+    el('start-atlas').textContent = zh() ? '456 图鉴' : '3D Atlas';
     el('insp-stock-btn').textContent = zh() ? `上架到货架 0${activeCrateSlot + 1}` : `Stock Crate 0${activeCrateSlot + 1}`;
     el('random-crates-btn').textContent = zh() ? '随机换货' : 'Random 4';
     el('crates-close').textContent = zh() ? '完成 ×' : 'Done ×';
     el<HTMLInputElement>('atlas-search').placeholder = zh()
-      ? '搜索 456 款水果（如 榴莲、草莓、芒果、ST-01）…'
-      : 'Search 456 fruits (durian, mango, strawberry, ST-01)…';
-    el('shift-title').textContent = zh() ? '本轮营业结束！' : 'Shift Complete!';
+      ? '搜索 456 款水果…'
+      : 'Search 456 fruits…';
+    el('shift-title').textContent = zh() ? '本轮营业结束' : 'Shift Complete';
     el('s-lbl-score').textContent = zh() ? '总得分' : 'SCORE';
     el('s-lbl-cups').textContent = zh() ? '出品杯数' : 'CUPS';
     el('s-lbl-codex').textContent = zh() ? '图鉴解锁' : 'CODEX';
     el('shift-retry').textContent = zh() ? '再来一局' : 'Play Again';
-    el('shift-free').textContent = zh() ? '去自由厨房' : 'Free Kitchen';
+    el('shift-free').textContent = zh() ? '自由漫游' : 'Free Roam';
     renderOrders();
     renderCratesModal();
   }
@@ -164,9 +179,7 @@ async function boot(): Promise<void> {
   function renderOrders(): void {
     const bar = el('orders-bar');
     if (game.mode === 'free') {
-      bar.innerHTML = `<div class="order-card" style="width:auto;max-width:290px">
-        <div class="order-fruit-names">${zh() ? '自由厨房：任意混搭 1–3 种水果、按 Q 隔空抛果，点「456 货架」随时换全图鉴水果！' : 'Free Kitchen: Mix 1–3 fruits, press Q to toss across counters, swap all 456 fruits anytime!'}</div>
-      </div>`;
+      bar.innerHTML = '';
       return;
     }
 
@@ -209,47 +222,39 @@ async function boot(): Promise<void> {
 
     const tile = getFacingTile(game);
     const hold = game.chef.holding;
-    let hint = zh()
-      ? 'WASD 跑动 · 点击任意工位自动绕岛寻路 · Q / 右键 抛扔水果 · 滚轮缩放'
-      : 'WASD run · Click any station to auto-route · Q / Right-click to toss · Scroll to zoom';
+    let hint = '';
 
     if (tile) {
       if (tile.kind === 'crate' && tile.crateSlot !== undefined && !hold) {
-        const name = fruitShortName(game.crateFruits[tile.crateSlot]);
-        hint = zh() ? `按 [SPACE] 拿取「${name}」` : `Press [SPACE] to grab ${name}`;
+        hint = `${zh() ? '拿取' : 'Grab'} · ${fruitShortName(game.crateFruits[tile.crateSlot]!)}`;
       } else if (tile.kind === 'sink' && hold?.kind === 'whole_fruit') {
-        hint = zh() ? '按 [SPACE] 放入水池自动冲洗（洗净出杯额外加分！）' : 'Press [SPACE] to rinse in sink (+bonus!)';
+        hint = zh() ? '冲洗 [SPACE]' : 'Rinse [SPACE]';
       } else if (tile.kind === 'chop' && hold?.kind === 'whole_fruit' && !tile.item) {
-        hint = zh() ? '按 [SPACE] 放上案板，按住 [E] 切果' : 'Press [SPACE] to place, hold [E] to chop';
+        hint = zh() ? '放下切果 [SPACE]' : 'Place [SPACE]';
       } else if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit') {
-        hint = zh() ? '按住或连按 [E] 切果成块！' : 'Hold or tap [E] to chop!';
+        hint = zh() ? '切果 [E]' : 'Chop [E]';
       } else if (tile.kind === 'chop' && !hold && tile.item?.kind === 'chopped_fruit') {
-        hint = zh() ? '按 [SPACE] 端起果块（也可朝搅拌机按 [Q] 直接抛进去！）' : 'Press [SPACE] to pick up (or press [Q] to toss into blender!)';
+        hint = zh() ? '端起 [SPACE]' : 'Pick Up [SPACE]';
       } else if (tile.kind === 'dispenser' && tile.baseId && !hold) {
-        const b = zh() ? BASE_LABEL[tile.baseId][1] : BASE_LABEL[tile.baseId][0];
-        hint = zh() ? `按 [SPACE] 接一壶「${b}」` : `Press [SPACE] to grab ${b} pitcher`;
+        hint = `${zh() ? '接基底' : 'Pour'} · ${zh() ? BASE_LABEL[tile.baseId][1] : BASE_LABEL[tile.baseId][0]}`;
       } else if (tile.kind === 'blender' && tile.blender) {
         const b = tile.blender;
-        if (hold?.kind === 'chopped_fruit') {
-          hint = zh() ? '按 [SPACE] 投入果块（最多混搭 3 种！）' : 'Press [SPACE] to add fruit chunks (up to 3!)';
-        } else if (hold?.kind === 'base_pitcher') {
-          hint = zh() ? '按 [SPACE] 倒入乳基底' : 'Press [SPACE] to pour base';
-        } else if (hold?.kind === 'cup_empty' && b.blendProgress >= 15) {
-          hint = zh() ? '按 [SPACE] 接满奶昔出杯！' : 'Press [SPACE] to pour into cup!';
-        } else if (b.fruits.length > 0 && !b.running && b.blendProgress === 0) {
-          hint = zh() ? '按 [E] 启动搅拌机（自动运转，你可以去忙下一单！）' : 'Press [E] to start blender!';
-        } else if (b.running) {
-          hint = zh() ? '按 [E] 停机 · 或拿空杯来接走（注意别过打！）' : 'Press [E] to stop · or pour with empty cup before overflow!';
-        }
+        if (hold?.kind === 'chopped_fruit') hint = zh() ? '投入果块 [SPACE]' : 'Add Fruit [SPACE]';
+        else if (hold?.kind === 'base_pitcher') hint = zh() ? '倒入基底 [SPACE]' : 'Pour Base [SPACE]';
+        else if (hold?.kind === 'cup_empty' && b.blendProgress >= 15) hint = zh() ? '装杯 [SPACE]' : 'Fill Cup [SPACE]';
+        else if (b.fruits.length > 0 && !b.running && b.blendProgress === 0) hint = zh() ? '启动搅打 [E]' : 'Blend [E]';
+        else if (b.running) hint = zh() ? '停机 [E]' : 'Stop [E]';
       } else if (tile.kind === 'cups' && !hold) {
-        hint = zh() ? '按 [SPACE] 拿一个冰镇玻璃杯' : 'Press [SPACE] to grab an empty cup';
+        hint = zh() ? '取杯 [SPACE]' : 'Take Cup [SPACE]';
       } else if (tile.kind === 'pass' && hold?.kind === 'cup_filled') {
-        hint = zh() ? '按 [SPACE] 放上传送带出餐！' : 'Press [SPACE] to serve on the pass!';
+        hint = zh() ? '出餐 [SPACE]' : 'Serve [SPACE]';
       } else if (tile.kind === 'trash' && hold) {
-        hint = zh() ? '按 [SPACE] 丢弃手中物品' : 'Press [SPACE] to toss in trash';
+        hint = zh() ? '丢弃 [SPACE]' : 'Trash [SPACE]';
       }
     }
-    el('action-hint').textContent = hint;
+    const hintEl = el('action-hint');
+    hintEl.textContent = hint;
+    hintEl.hidden = !hint;
   }
 
   function renderWorldOverlays(): void {
@@ -259,11 +264,11 @@ async function boot(): Promise<void> {
     for (const tile of game.tiles) {
       if (tile.kind === 'floor' || tile.kind === 'counter') continue;
 
-      // 1. Always show clean progress HUDs for ACTIVELY working stations
       if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit' && tile.item.chopProgress > 0) {
         const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
+        if (!pos.visible) continue;
         html.push(`<div class="station-hud" style="left:${pos.x}px;top:${pos.y}px">
-          <div class="station-hud-row"><span>${zh() ? '切果中' : 'CHOP'}</span><span>${Math.round(tile.item.chopProgress)}%</span></div>
+          <div class="station-hud-row"><span>${zh() ? '切果' : 'CHOP'}</span><span>${Math.round(tile.item.chopProgress)}%</span></div>
           <div class="mini-bar"><div class="mini-bar-fill" style="width:${tile.item.chopProgress}%"></div></div>
         </div>`);
         continue;
@@ -271,9 +276,10 @@ async function boot(): Promise<void> {
 
       if (tile.kind === 'sink' && tile.item?.kind === 'whole_fruit') {
         const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
+        if (!pos.visible) continue;
         const pct = tile.item.rinsed ? 100 : Math.min(100, ((tile.rinseTimer ?? 0) / 1.3) * 100);
         html.push(`<div class="station-hud" style="left:${pos.x}px;top:${pos.y}px">
-          <div class="station-hud-row"><span>${tile.item.rinsed ? (zh() ? '✓ 洗净' : '✓ CLEAN') : (zh() ? '冲洗中' : 'RINSING')}</span></div>
+          <div class="station-hud-row"><span>${tile.item.rinsed ? '✓' : (zh() ? '冲洗' : 'RINSE')}</span></div>
           <div class="mini-bar"><div class="mini-bar-fill ${tile.item.rinsed ? 'ready' : ''}" style="width:${pct.toFixed(0)}%"></div></div>
         </div>`);
         continue;
@@ -282,15 +288,14 @@ async function boot(): Promise<void> {
       if (tile.kind === 'blender' && tile.blender && (tile.blender.fruits.length > 0 || tile.blender.base)) {
         const b = tile.blender;
         const pos = scene.projectTileTop(tile.x, tile.z, 1.98);
+        if (!pos.visible) continue;
         const warn = b.blendProgress >= 90 || b.overblended;
         const tex = blenderTextureKey(b.blendProgress);
         const label = b.overblended
-          ? zh() ? '⚠ 过打!' : '⚠ OVER!'
+          ? '⚠'
           : b.blendProgress >= 15
             ? zh() ? TEX_LABEL[tex][1] : TEX_LABEL[tex][0]
-            : b.base
-              ? zh() ? '按 E 搅打' : 'Press E'
-              : zh() ? '可加基底' : '+Base/E';
+            : 'E';
         const icons = b.fruits.map((f) => `<img src="${thumbUrl(f.id)}" />`).join('');
         const pct = Math.min(100, b.blendProgress);
         html.push(`<div class="station-hud${warn ? ' warn' : ''}" style="left:${pos.x}px;top:${pos.y}px">
@@ -303,14 +308,15 @@ async function boot(): Promise<void> {
         continue;
       }
 
-      // 2. Clean zero-clutter labels: ONLY show a quiet paper tooltip for the faced OR hovered station!
       const isFaced = facing && facing.x === tile.x && facing.z === tile.z;
       const isHovered = hoveredTile && hoveredTile.x === tile.x && hoveredTile.z === tile.z;
       if (isFaced || isHovered) {
         const tag = stationLabel(tile);
         if (tag) {
           const pos = scene.projectTileTop(tile.x, tile.z, tile.kind === 'crate' ? 1.65 : 1.48);
-          html.push(`<div class="station-tag" style="left:${pos.x}px;top:${pos.y}px">${tag}</div>`);
+          if (pos.visible) {
+            html.push(`<div class="station-tag" style="left:${pos.x}px;top:${pos.y}px">${tag}</div>`);
+          }
         }
       }
     }
@@ -474,12 +480,48 @@ async function boot(): Promise<void> {
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       e.preventDefault();
       if (!e.repeat) triggerDash(game);
+    } else if (e.code === 'KeyV') {
+      e.preventDefault();
+      if (!e.repeat) cycleCameraMode();
     }
   });
 
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-  host.addEventListener('pointermove', (e) => {
+  // Smooth 360-degree drag-to-look/orbit + click-to-interact distinction!
+  let dragging = false;
+  let dragMoved = false;
+  let lastPtrX = 0;
+  let lastPtrY = 0;
+
+  host.addEventListener('pointerdown', (e) => {
+    if (!el('crates-modal').hidden || !el('shift-modal').hidden || onTitleScreen) return;
+    unlockAudio();
+    if (e.button === 2) {
+      const hit = scene.pickTileAt(e.clientX, e.clientY);
+      if (hit && scene.getCameraMode() !== 'first') {
+        game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
+      }
+      throwHeldItem(game);
+      return;
+    }
+    dragging = true;
+    dragMoved = false;
+    lastPtrX = e.clientX;
+    lastPtrY = e.clientY;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (dragging) {
+      const dx = e.clientX - lastPtrX;
+      const dy = e.clientY - lastPtrY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragMoved = true;
+      lastPtrX = e.clientX;
+      lastPtrY = e.clientY;
+      const isFP = scene.getCameraMode() === 'first';
+      scene.rotateCamera(-dx * 0.0056, (isFP ? -dy : dy) * 0.0044);
+      return;
+    }
     hoveredTile = scene.pickTileAt(e.clientX, e.clientY);
     const isStation =
       hoveredTile &&
@@ -487,16 +529,12 @@ async function boot(): Promise<void> {
     scene.setHoveredTile(isStation ? hoveredTile : null);
   });
 
-  host.addEventListener('pointerdown', (e) => {
-    if (!el('crates-modal').hidden || !el('shift-modal').hidden) return;
-    unlockAudio();
-    // Right-click throws held fruit toward cursor!
-    if (e.button === 2) {
-      const hit = scene.pickTileAt(e.clientX, e.clientY);
-      if (hit) {
-        game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
-      }
-      throwHeldItem(game);
+  window.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (dragMoved || e.button !== 0) return;
+    if (scene.getCameraMode() === 'first') {
+      interactPrimary(game, atlas);
       return;
     }
     const hit = scene.pickTileAt(e.clientX, e.clientY);
@@ -513,6 +551,11 @@ async function boot(): Promise<void> {
     },
     { passive: false },
   );
+
+  el('cam-btn').addEventListener('click', () => {
+    unlockAudio();
+    cycleCameraMode();
+  });
 
   el('btn-interact').addEventListener('click', () => {
     unlockAudio();
@@ -617,15 +660,29 @@ async function boot(): Promise<void> {
 
     const modalOpen = onTitleScreen || !el('crates-modal').hidden || !el('shift-modal').hidden;
     if (!modalOpen && !game.shiftOver) {
-      let moveX = 0;
-      let moveZ = 0;
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
-      if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
-      if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ -= 1;
-      if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ += 1;
+      let forwardInput = 0;
+      let rightInput = 0;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) rightInput += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) forwardInput += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) forwardInput -= 1;
+
+      // Camera-relative movement works seamlessly across 360° Iso, 3rd-Person, and 1st-Person!
+      const yaw = scene.getCameraYaw();
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const rgtX = -Math.cos(yaw);
+      const rgtZ = Math.sin(yaw);
+      const moveX = fwdX * forwardInput + rgtX * rightInput;
+      const moveZ = fwdZ * forwardInput + rgtZ * rightInput;
       const holdingChop = keys.has('KeyE') || keys.has('KeyF');
 
-      stepKitchen(game, atlas, dt, { moveX, moveZ, holdingChop });
+      stepKitchen(game, atlas, dt, {
+        moveX,
+        moveZ,
+        holdingChop,
+        lockFacing: scene.getCameraMode() === 'first' ? yaw : undefined,
+      });
     }
 
     if (game.events.length > 0) {
