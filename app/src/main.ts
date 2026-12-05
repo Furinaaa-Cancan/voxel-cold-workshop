@@ -13,6 +13,7 @@ import {
 import {
   blenderTextureKey,
   commandChefToTile,
+  commandChefToWorldPoint,
   createKitchenGame,
   getFacingTile,
   getGroundHeight,
@@ -324,6 +325,7 @@ async function boot(): Promise<void> {
     hintEl.hidden = !hint;
   }
 
+  let lastOverlayHtml = '';
   function renderWorldOverlays(): void {
     const html: string[] = [];
     const facing = getFacingTile(game);
@@ -388,7 +390,11 @@ async function boot(): Promise<void> {
       }
     }
 
-    worldOverlay.innerHTML = html.join('');
+    const nextHtml = html.join('');
+    if (nextHtml !== lastOverlayHtml) {
+      lastOverlayHtml = nextHtml;
+      worldOverlay.innerHTML = nextHtml;
+    }
   }
 
   function renderCratesModal(): void {
@@ -576,7 +582,14 @@ async function boot(): Promise<void> {
       if (!e.repeat) triggerJump(game);
     } else if (e.code === 'KeyE' || e.code === 'KeyF') {
       e.preventDefault();
-      if (!e.repeat) interactAction(game, atlas);
+      if (!e.repeat) {
+        const facing = getFacingTile(game);
+        if (facing) {
+          interactAction(game, atlas);
+        } else if (scene.greetNearbyGuest(game)) {
+          synth.playJudge(true);
+        }
+      }
     } else if (e.code === 'KeyQ') {
       e.preventDefault();
       scene.setThrowPreview(true);
@@ -611,8 +624,9 @@ async function boot(): Promise<void> {
     keys.clear();
   });
 
-  // Smooth 360-degree drag-to-look/orbit + click-to-interact distinction!
+  // Smooth 360-degree left/right drag-to-orbit + universal indoor/outdoor click-to-walk & quick right-click throw!
   let dragging = false;
+  let dragButton = 0;
   let dragMoved = false;
   let lastPtrX = 0;
   let lastPtrY = 0;
@@ -628,15 +642,9 @@ async function boot(): Promise<void> {
       return;
     }
     unlockAudio();
-    if (e.button === 2) {
-      const hit = scene.pickTileAt(e.clientX, e.clientY);
-      if (hit && scene.getCameraMode() !== 'first') {
-        game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
-      }
-      throwHeldItem(game);
-      return;
-    }
+    if (e.button !== 0 && e.button !== 2) return;
     dragging = true;
+    dragButton = e.button;
     dragMoved = false;
     lastPtrX = e.clientX;
     lastPtrY = e.clientY;
@@ -652,7 +660,7 @@ async function boot(): Promise<void> {
     if (dragging) {
       const dx = e.clientX - lastPtrX;
       const dy = e.clientY - lastPtrY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragMoved = true;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       const isFP = scene.getCameraMode() === 'first';
@@ -669,14 +677,26 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerup', (e) => {
     if (!dragging) return;
     dragging = false;
-    if (dragMoved || e.button !== 0) return;
+    if (dragMoved) return;
+    if (dragButton === 2) {
+      const hit = scene.pickTileAt(e.clientX, e.clientY);
+      if (hit && scene.getCameraMode() !== 'first') {
+        game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
+      }
+      throwHeldItem(game);
+      return;
+    }
     if (scene.getCameraMode() === 'first') {
       interactPrimary(game, atlas);
       return;
     }
-    const hit = scene.pickTileAt(e.clientX, e.clientY);
-    if (!hit) return;
-    commandChefToTile(game, hit.x, hit.z);
+    const target = scene.pickWorldTargetAt(e.clientX, e.clientY);
+    if (!target) return;
+    if (target.kind === 'tile') {
+      commandChefToTile(game, target.x, target.z);
+    } else {
+      commandChefToWorldPoint(game, target.wx, target.wz);
+    }
   });
 
   host.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1072,9 +1092,9 @@ async function boot(): Promise<void> {
     }
 
     const anyBlending = game.tiles.some((t) => t.kind === 'blender' && t.blender?.running);
-    synth.update(22, anyBlending && !modalOpen, anyBlending ? 0.75 : 0, 80);
+    synth.update(22, anyBlending && !modalOpen && !document.hidden, anyBlending ? 0.75 : 0, 80);
     const chefWorldZ = game.chef.z - game.height / 2;
-    synth.stepAmbience(dt, chefWorldZ > 4.2 ? 1 : 0);
+    if (!document.hidden) synth.stepAmbience(dt, chefWorldZ > 4.2 ? 1 : 0);
 
     scene.render(game, dt, now * 0.001);
     renderWorldOverlays();

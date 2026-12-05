@@ -192,12 +192,18 @@ declare module 'three' {
     getSize(target: Vector3): Vector3;
     getCenter(target: Vector3): Vector3;
   }
+  export class WebGLRenderTarget {
+    constructor(width?: number, height?: number, options?: Record<string, unknown>);
+    setSize(width: number, height: number): void;
+    dispose(): void;
+  }
   export class WebGLRenderer {
     domElement: HTMLCanvasElement;
     outputColorSpace: string;
     toneMapping: number;
     toneMappingExposure: number;
     shadowMap: { enabled: boolean; type: number };
+    capabilities: { isWebGL2: boolean; maxSamples?: number };
     constructor(params?: Record<string, unknown>);
     setPixelRatio(r: number): void;
     setSize(w: number, h: number, updateStyle?: boolean): void;
@@ -217,6 +223,7 @@ declare module 'three' {
   export const RepeatWrapping: number;
   export const DoubleSide: number;
   export const AdditiveBlending: number;
+  export const HalfFloatType: number;
   export const REVISION: string;
   const _default: Record<string, unknown>;
   export default _default;
@@ -243,9 +250,9 @@ declare module 'three/examples/jsm/loaders/GLTFLoader.js' {
 }
 
 declare module 'three/examples/jsm/postprocessing/EffectComposer.js' {
-  import type { WebGLRenderer } from 'three';
+  import type { WebGLRenderer, WebGLRenderTarget } from 'three';
   export class EffectComposer {
-    constructor(renderer: WebGLRenderer);
+    constructor(renderer: WebGLRenderer, renderTarget?: WebGLRenderTarget);
     addPass(pass: unknown): void;
     setSize(w: number, h: number): void;
     setPixelRatio(r: number): void;

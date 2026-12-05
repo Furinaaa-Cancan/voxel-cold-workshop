@@ -161,6 +161,7 @@ export class LivingNeighborhood {
   private seatedGuests: SeatedGuest[] = [];
   private fountainDrops: FountainDrop[] = [];
   private motes: Mote[] = [];
+  private npcColliders: Array<{ kind: 'circle'; cx: number; cz: number; r: number }> = [];
 
   constructor() {
     this.group.name = 'cool_corner_living_world';
@@ -337,6 +338,13 @@ export class LivingNeighborhood {
         curY: startY,
       });
     });
+    // Pre-allocate zero-GC reusable dynamic collider pool (strollers + seated guests)
+    for (const s of this.strollers) {
+      this.npcColliders.push({ kind: 'circle', cx: s.root.position.x, cz: s.root.position.z, r: 0.34 });
+    }
+    for (const g of this.seatedGuests) {
+      this.npcColliders.push({ kind: 'circle', cx: g.root.position.x, cz: g.root.position.z, r: 0.32 });
+    }
   }
 
   celebrateGuests(): void {
@@ -345,16 +353,27 @@ export class LivingNeighborhood {
     }
   }
 
-  /** Live circular colliders for all strolling & seated neighbors so the player never clips through them. */
-  getNpcColliders(): WorldCollider[] {
-    const out: WorldCollider[] = [];
-    for (const s of this.strollers) {
-      out.push({ kind: 'circle', cx: s.root.position.x, cz: s.root.position.z, r: 0.34 });
-    }
+  /** Lets the player greet or toast a nearby seated café guest for cozy neighborhood charm! */
+  greetNearestGuest(chefWx: number, chefWz: number): boolean {
     for (const g of this.seatedGuests) {
-      out.push({ kind: 'circle', cx: g.root.position.x, cz: g.root.position.z, r: 0.32 });
+      const d = Math.hypot(g.root.position.x - chefWx, g.root.position.z - chefWz);
+      if (d < 2.15) {
+        g.celebrateTimer = 2.8;
+        return true;
+      }
     }
-    return out;
+    return false;
+  }
+
+  /** Zero-GC live circular colliders for all strolling & seated neighbors. */
+  getNpcColliders(): WorldCollider[] {
+    for (let i = 0; i < this.strollers.length; i++) {
+      const s = this.strollers[i]!;
+      const c = this.npcColliders[i]!;
+      c.cx = s.root.position.x;
+      c.cz = s.root.position.z;
+    }
+    return this.npcColliders;
   }
 
   update(dt: number, nowSec: number, chefWx = 999, chefWz = 999): void {

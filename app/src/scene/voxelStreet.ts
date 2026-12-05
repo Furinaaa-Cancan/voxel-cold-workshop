@@ -303,6 +303,7 @@ export interface StreetEnvironmentResult {
   colliders: WorldCollider[];
   swayNodes: THREE.Object3D[];
   duskWindowMat: THREE.MeshStandardMaterial;
+  duskGroundGlows: THREE.Group;
 }
 
 /**
@@ -580,13 +581,50 @@ export function buildCoolCornerStreetWorld(
     [8.6, 15.2],
     [-15.4, 2.8],
   ];
+
+  // Warm Golden-Hour ground glow pools beneath streetlamps & COOL CORNER storefront (zero shadow cost!)
+  const duskGroundGlows = new THREE.Group();
+  duskGroundGlows.name = 'golden_hour_ground_glows';
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128;
+  glowCanvas.height = 128;
+  const gCtx = glowCanvas.getContext('2d')!;
+  const rad = gCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  rad.addColorStop(0, 'rgba(255, 206, 134, 0.34)');
+  rad.addColorStop(0.5, 'rgba(255, 174, 102, 0.14)');
+  rad.addColorStop(1, 'rgba(255, 160, 90, 0)');
+  gCtx.fillStyle = rad;
+  gCtx.fillRect(0, 0, 128, 128);
+  const glowTex = new THREE.CanvasTexture(glowCanvas);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  const glowMat = new THREE.MeshBasicMaterial({
+    map: glowTex,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const glowPlaneGeo = new THREE.PlaneGeometry(1, 1);
+
   for (const [lx, lz] of lampCoords) {
     const lamp = buildVoxelStreetLamp();
     lamp.group.position.set(lx, 0, lz);
     group.add(lamp.group);
     streetLights.push(lamp.light);
     colliders.push({ kind: 'circle', cx: lx, cz: lz, r: 0.28 });
+
+    const pool = new THREE.Mesh(glowPlaneGeo, glowMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.scale.set(5.4, 5.4, 1);
+    pool.position.set(lx, 0.048, lz);
+    duskGroundGlows.add(pool);
   }
+  // Soft warm amber light spilling onto the sidewalk outside COOL CORNER's curved front pass
+  const shopSpill = new THREE.Mesh(glowPlaneGeo, glowMat);
+  shopSpill.rotation.x = -Math.PI / 2;
+  shopSpill.scale.set(11.5, 7.6, 1);
+  shopSpill.position.set(-0.6, 0.048, 4.9);
+  duskGroundGlows.add(shopSpill);
+  group.add(duskGroundGlows);
 
   for (const [mx, mz, sc] of [[-5.6, 5.1, 1.05], [8.6, 5.0, 1.1]] as Array<[number, number, number]>) {
     const m = buildVoxelMonstera(sc);
@@ -621,9 +659,7 @@ export function buildCoolCornerStreetWorld(
     });
   }
 
-  // ---- 9. DISTANT TWILIGHT CITY HORIZON SKYLINE (MELTS INTO SUNSET HAZE WITH GLOWING WINDOWS!) ----
-  const skylineMat = new THREE.MeshStandardMaterial({ color: '#c4b8bc', roughness: 0.96 });
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  // ---- 9. MERGED DISTANT TWILIGHT SKYLINE (2 DRAW CALLS TOTAL INSTEAD OF 52!) ----
   const towers: Array<[number, number, number, number, number]> = [
     [-28, -26, 9, 18, 8],
     [-16, -28, 11, 24, 9],
@@ -639,19 +675,16 @@ export function buildCoolCornerStreetWorld(
     [-32, 14, 9, 21, 10],
     [-33, -6, 10, 16, 10],
   ];
+  const SKY_L = new VoxelLattice(1.4, true);
+  const WIN_L = new VoxelLattice(0.95, true);
   for (const [tx, tz, tw, th, td] of towers) {
-    const t = new THREE.Mesh(boxGeo, skylineMat);
-    t.scale.set(tw, th, td);
-    t.position.set(tx, th / 2 - 0.2, tz);
-    group.add(t);
-    // Warm sunlit/dusk lit window dots facing inward toward the corner!
+    SKY_L.fillBox(tx, th / 2 - 0.2, tz, tw, th, td, ['#c4b8bc', '#beb3b8', '#c9bec1']);
     for (let r = 0; r < 3; r++) {
-      const wMesh = new THREE.Mesh(boxGeo, duskWindowMat);
-      wMesh.scale.set(tw * 0.55, 0.55, td + 0.14);
-      wMesh.position.set(tx, th * (0.42 + r * 0.18), tz);
-      group.add(wMesh);
+      WIN_L.fillBox(tx, th * (0.42 + r * 0.18), tz, tw * 0.56, 0.85, td + 0.35, ['#fff2d6']);
     }
   }
+  group.add(SKY_L.buildMesh(VOXEL_SOLID_MAT, { name: 'merged_skyline_towers', castShadow: false, receiveShadow: false }));
+  group.add(WIN_L.buildMesh(duskWindowMat, { name: 'merged_skyline_windows', castShadow: false, receiveShadow: false }));
 
-  return { group, streetLights, colliders, swayNodes, duskWindowMat };
+  return { group, streetLights, colliders, swayNodes, duskWindowMat, duskGroundGlows };
 }

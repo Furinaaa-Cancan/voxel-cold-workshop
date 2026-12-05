@@ -346,8 +346,20 @@ export function commandChefToTile(state: KitchenGameState, gx: number, gz: numbe
   const clicked = getTile(state, gx, gz);
   if (!clicked) return;
 
-  const startX = Math.max(0, Math.min(state.width - 1, Math.floor(state.chef.x)));
-  const startZ = Math.max(0, Math.min(state.height - 1, Math.floor(state.chef.z)));
+  const isOutside =
+    state.chef.x < 0.2 ||
+    state.chef.x > state.width - 0.2 ||
+    state.chef.z < 0.2 ||
+    state.chef.z > state.height - 0.2;
+
+  // If currently outside the café, enter through the wide open South-Front doorway (grid x=2..3, z=6)
+  // rather than walking blindly into the curved West glass wall!
+  const startX = isOutside
+    ? 2
+    : Math.max(0, Math.min(state.width - 1, Math.floor(state.chef.x)));
+  const startZ = isOutside
+    ? state.height - 1
+    : Math.max(0, Math.min(state.height - 1, Math.floor(state.chef.z)));
 
   // Determine walkable goal cells (either the clicked floor tile itself, or walkable neighbors of a station)
   const goalSet = new Set<string>();
@@ -362,8 +374,18 @@ export function commandChefToTile(state: KitchenGameState, gx: number, gz: numbe
   if (goalSet.size === 0) return;
 
   const startKey = `${startX},${startZ}`;
+  const entryWaypoints: Array<{ x: number; z: number }> = [];
+  if (isOutside) {
+    // If on the West side of the curved glass wall, round the corner cleanly before entering
+    if (state.chef.x < 0.2 && state.chef.z < state.height + 1.2) {
+      entryWaypoints.push({ x: -1.8, z: state.height + 2.4 });
+      entryWaypoints.push({ x: 2.5, z: state.height + 1.6 });
+    }
+    entryWaypoints.push({ x: startX + 0.5, z: startZ + 0.5 });
+  }
+
   if (goalSet.has(startKey)) {
-    state.chef.path = [];
+    state.chef.path = entryWaypoints;
     state.chef.interactGoal = clicked.kind !== 'floor' ? { x: gx, z: gz } : null;
     return;
   }
@@ -400,8 +422,31 @@ export function commandChefToTile(state: KitchenGameState, gx: number, gz: numbe
     cur = parent.get(cur) ?? null;
   }
   rev.reverse();
-  state.chef.path = rev;
+  state.chef.path = [...entryWaypoints, ...rev];
   state.chef.interactGoal = clicked.kind !== 'floor' ? { x: gx, z: gz } : null;
+}
+
+/**
+ * Click-to-walk anywhere in the world: routes with exact BFS inside the 12x7 kitchen,
+ * or glides smoothly toward any outdoor patio, sidewalk, crosswalk, or pocket park point!
+ */
+export function commandChefToWorldPoint(state: KitchenGameState, wx: number, wz: number): void {
+  const gx = wx + state.width / 2;
+  const gz = wz + state.height / 2;
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  if (ix >= 0 && ix < state.width && iz >= 0 && iz < state.height) {
+    commandChefToTile(state, ix, iz);
+    return;
+  }
+  // Clamp cleanly inside explorable street-block bounds
+  const clampedWx = Math.max(-17.8, Math.min(14.8, wx));
+  const clampedWz = Math.max(-8.2, Math.min(18.2, wz));
+  const targetGx = clampedWx + state.width / 2;
+  const targetGz = clampedWz + state.height / 2;
+  if (!isWalkable(state, targetGx, targetGz)) return;
+  state.chef.path = [{ x: targetGx, z: targetGz }];
+  state.chef.interactGoal = null;
 }
 
 export function getFacingTile(state: KitchenGameState): KitchenTile | null {
@@ -1153,16 +1198,43 @@ export function stepKitchen(
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     turnDelta = diff;
-    chef.facing += diff * Math.min(1, clampedDt * 16);
+    chef.facing += diff * (1 - Math.exp(-16 * clampedDt));
   }
   const targetBank = Math.max(-0.22, Math.min(0.22, turnDelta * 0.25));
   chef.turnBank += (targetBank - chef.turnBank) * (1 - Math.exp(-12 * clampedDt));
 
+  // Anti-stuck safety nudge: if a dynamic NPC or tight corner ever clips into the chef footprint,
+  // gently push outward along the shortest clear vector so the player can NEVER get wedged.
+  if (!isWalkable(state, chef.x, chef.z)) {
+    let freed = false;
+    for (const r of [0.12, 0.24, 0.40, 0.58, 0.72]) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const nx = chef.x + Math.cos(a) * r;
+        const nz = chef.z + Math.sin(a) * r;
+        if (isWalkable(state, nx, nz)) {
+          chef.x = nx;
+          chef.z = nz;
+          freed = true;
+          break;
+        }
+      }
+      if (freed) break;
+    }
+  }
+
   const moveSpeed = Math.hypot(chef.vx, chef.vz);
   if (moveSpeed > 0.04) {
+    const prevX = chef.x;
+    const prevZ = chef.z;
     const [newX, newZ] = resolveWalkableMove(state, chef.x, chef.z, chef.vx * clampedDt, chef.vz * clampedDt);
     chef.x = newX;
     chef.z = newZ;
+
+    // If following an outdoor click-to-walk waypoint and blocked against a solid obstacle, cancel cleanly
+    if (chef.path.length > 0 && !chef.interactGoal && Math.hypot(newX - prevX, newZ - prevZ) < 0.002) {
+      chef.path = [];
+    }
 
     if (chef.grounded) {
       chef.walkCycle += clampedDt * (moveSpeed * 2.25);

@@ -6,11 +6,13 @@ import { fileURLToPath } from 'node:url';
 import type { AtlasIndex } from '../types.ts';
 import {
   commandChefToTile,
+  commandChefToWorldPoint,
   createKitchenGame,
   getGroundHeight,
   getTile,
   interactAction,
   interactPrimary,
+  setDynamicColliders,
   setWorldColliders,
   stepKitchen,
   throwHeldItem,
@@ -250,4 +252,45 @@ test('grazing a circular obstacle glides smoothly around its curve without snagg
   assert.ok(game.chef.z > 9.6, `Chef should glide smoothly around parasol edge: z=${game.chef.z}`);
   assert.ok(Math.hypot(wx, wz - 6.0) >= 1.24, `Chef should never penetrate parasol radius`);
   setWorldColliders([]);
+});
+
+test('outdoor click-to-walk routes smoothly onto the patio and street crosswalk', () => {
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([]);
+  setDynamicColliders([]);
+  game.chef.x = 6.0;
+  game.chef.z = 8.0; // world (0, 4.5)
+  commandChefToWorldPoint(game, 2.5, 9.5); // world (2.5, 9.5) -> grid (8.5, 13.0)
+  for (let i = 0; i < 60; i++) {
+    stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  const wx = game.chef.x - game.width / 2;
+  const wz = game.chef.z - game.height / 2;
+  assert.ok(Math.hypot(wx - 2.5, wz - 9.5) < 0.35, `Expected chef near outdoor target (2.5, 9.5), got (${wx}, ${wz})`);
+});
+
+test('anti-stuck safety push-out frees chef if a dynamic NPC brushes into their footprint', () => {
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([]);
+  game.chef.x = 6.0;
+  game.chef.z = 9.0; // world (0, 5.5)
+  setDynamicColliders([{ kind: 'circle', cx: 0, cz: 5.5, r: 0.34 }]);
+  stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0, holdingChop: false });
+  const wx = game.chef.x - game.width / 2;
+  const wz = game.chef.z - game.height / 2;
+  assert.ok(Math.hypot(wx, wz - 5.5) >= 0.34, `Chef should be pushed cleanly clear of dynamic collider`);
+  setDynamicColliders([]);
+});
+
+test('clicking an indoor fruit crate while outdoors routes cleanly through the open doorway', () => {
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([]);
+  setDynamicColliders([]);
+  game.chef.x = 2.5;
+  game.chef.z = 9.0; // outdoors on the terrace
+  commandChefToTile(game, 1, 0); // indoor Strawberry Crate
+  for (let i = 0; i < 160; i++) {
+    stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  assert.equal(game.chef.holding?.kind, 'whole_fruit');
 });

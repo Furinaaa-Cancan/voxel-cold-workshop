@@ -18,7 +18,7 @@ import {
   type KitchenGameState,
 } from '../game/kitchenSim.ts';
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.ts';
-import type { AtlasIndex, BaseLiquidId } from '../types.ts';
+import type { AtlasIndex, BaseLiquidId, SimulationResult } from '../types.ts';
 import { buildCoolCornerArchitecture } from './voxelArchitecture.ts';
 import { LivingNeighborhood } from './livingWorld.ts';
 import {
@@ -48,13 +48,16 @@ export type LightingMood = 'day' | 'golden';
 export type CameraMode = 'iso' | 'third' | 'first';
 
 interface Particle {
+  active: boolean;
   mesh: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
   vx: number;
   vy: number;
   vz: number;
   life: number;
   maxLife: number;
   gravity: number;
+  baseScale: number;
 }
 
 interface BlenderVisual {
@@ -68,6 +71,8 @@ interface BlenderVisual {
   foam: THREE.Mesh;
   lid: THREE.Group;
   ledMat: THREE.MeshStandardMaterial;
+  lastMixSig?: string;
+  cachedMix?: SimulationResult;
 }
 
 const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
@@ -201,6 +206,7 @@ export class KitchenScene {
   private skyDuskTex: THREE.CanvasTexture;
   private swayNodes: THREE.Object3D[] = [];
   private duskWindowMat: THREE.MeshStandardMaterial | null = null;
+  private duskGroundGlows: THREE.Group | null = null;
   private galleryGroup = new THREE.Group();
   private throwArcGroup = new THREE.Group();
   private throwArcBeads: THREE.Mesh[] = [];
@@ -228,9 +234,18 @@ export class KitchenScene {
 
   private projectileMeshes = new Map<string, THREE.Group>();
   private servedMeshes = new Map<string, THREE.Group>();
-  private particles: Particle[] = [];
+  private particlePool: Particle[] = [];
+  private particleCursor = 0;
   private particleGroup = new THREE.Group();
   private dynamicGroup = new THREE.Group();
+
+  // Pre-allocated scratch objects to guarantee zero per-frame heap allocations!
+  private readonly tmpDesiredPos = new THREE.Vector3();
+  private readonly tmpDesiredTarget = new THREE.Vector3();
+  private readonly tmpProjVec = new THREE.Vector3();
+  private readonly tmpNdc = new THREE.Vector2();
+  private readonly tmpFloorHit = new THREE.Vector3();
+  private readonly tmpFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   private width = 1;
   private height = 1;
@@ -338,8 +353,17 @@ export class KitchenScene {
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.12, 180);
     this.scene.add(this.camera);
 
-    // Real Three.js HDR Post-Processing Composer + Cinematic UnrealBloomPass!
-    this.composer = new EffectComposer(this.renderer);
+    // Real Three.js HDR Post-Processing Composer with WebGL2 4x Hardware MSAA + Cinematic UnrealBloomPass!
+    if (this.renderer.capabilities?.isWebGL2) {
+      const msaaSamples = Math.min(4, this.renderer.capabilities.maxSamples ?? 4);
+      const hdrTarget = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        samples: msaaSamples,
+      });
+      this.composer = new EffectComposer(this.renderer, hdrTarget);
+    } else {
+      this.composer = new EffectComposer(this.renderer);
+    }
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.36, 0.68, 0.80);
     this.composer.addPass(this.bloomPass);
@@ -363,14 +387,14 @@ export class KitchenScene {
     this.sunLight.position.set(-14, 24, 16);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.left = -28;
-    this.sunLight.shadow.camera.right = 28;
-    this.sunLight.shadow.camera.top = 26;
-    this.sunLight.shadow.camera.bottom = -26;
+    this.sunLight.shadow.camera.left = -24;
+    this.sunLight.shadow.camera.right = 24;
+    this.sunLight.shadow.camera.top = 24;
+    this.sunLight.shadow.camera.bottom = -22;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 84;
-    this.sunLight.shadow.bias = -0.00025;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.camera.far = 76;
+    this.sunLight.shadow.bias = -0.0002;
+    this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.DirectionalLight('#b7c8f5', 0.34);
@@ -399,6 +423,7 @@ export class KitchenScene {
     this.warmLights.push(...street.streetLights);
     this.swayNodes.push(...street.swayNodes);
     this.duskWindowMat = street.duskWindowMat;
+    this.duskGroundGlows = street.duskGroundGlows;
     setWorldColliders([...arch.colliders, ...street.colliders]);
 
     this.living = new LivingNeighborhood();
@@ -460,6 +485,28 @@ export class KitchenScene {
 
     this.scene.add(this.dynamicGroup);
     this.scene.add(this.particleGroup);
+
+    // Pre-allocate 96-slot Zero-GC Voxel Particle Ring Buffer (zero material leaks!)
+    for (let i = 0; i < 96; i++) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.78, metalness: 0.04 });
+      const mesh = new THREE.Mesh(BOX_GEO, mat);
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.particleGroup.add(mesh);
+      this.particlePool.push({
+        active: false,
+        mesh,
+        mat,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.5,
+        gravity: 8.8,
+        baseScale: 0.085,
+      });
+    }
 
     // Default to Cinematic Golden-Hour Sunset!
     this.setMood('golden');
@@ -693,6 +740,7 @@ export class KitchenScene {
         this.duskWindowMat.color.set('#bcd4dc');
         this.duskWindowMat.emissiveIntensity = 0.0;
       }
+      if (this.duskGroundGlows) this.duskGroundGlows.visible = false;
       this.sunbeams.forEach((b) => (b.visible = true));
     } else {
       // ---- BLOCKBUSTER GOLDEN-HOUR SUNSET (17:45 MAKOTO SHINKAI CINEMA!) ----
@@ -727,6 +775,7 @@ export class KitchenScene {
         this.duskWindowMat.color.set('#ffe0a8');
         this.duskWindowMat.emissiveIntensity = 1.35;
       }
+      if (this.duskGroundGlows) this.duskGroundGlows.visible = true;
       this.sunbeams.forEach((b) => (b.visible = false));
     }
   }
@@ -838,21 +887,36 @@ export class KitchenScene {
     }
   }
 
-  private spawnParticles(wx: number, wy: number, wz: number, color: string, count: number, burstSpeed = 2.4): void {
+  private spawnParticles(
+    wx: number,
+    wy: number,
+    wz: number,
+    color: string,
+    count: number,
+    burstSpeed = 2.4,
+    gravity = 8.8,
+    baseScale = 0.085,
+  ): void {
+    const poolLen = this.particlePool.length;
+    if (poolLen === 0) return;
     for (let i = 0; i < count; i++) {
+      const p = this.particlePool[this.particleCursor]!;
+      this.particleCursor = (this.particleCursor + 1) % poolLen;
       const angle = Math.random() * Math.PI * 2;
       const spd = burstSpeed * (0.4 + Math.random() * 0.85);
-      const mesh = makeVoxelCube(0.085, 0.085, 0.085, color, { x: wx, y: wy, z: wz });
-      this.particleGroup.add(mesh);
-      this.particles.push({
-        mesh,
-        vx: Math.cos(angle) * spd,
-        vy: 1.7 + Math.random() * 2.3,
-        vz: Math.sin(angle) * spd,
-        life: 0,
-        maxLife: 0.45 + Math.random() * 0.35,
-        gravity: 8.8,
-      });
+      p.active = true;
+      p.mat.color.set(color);
+      p.mesh.position.set(wx, wy, wz);
+      p.mesh.rotation.set(0, 0, 0);
+      p.mesh.scale.setScalar(baseScale);
+      p.mesh.visible = true;
+      p.vx = Math.cos(angle) * spd;
+      p.vy = gravity < 0 ? 0.45 + Math.random() * 0.45 : 1.7 + Math.random() * 2.3;
+      p.vz = Math.sin(angle) * spd;
+      p.life = 0;
+      p.maxLife = gravity < 0 ? 0.75 + Math.random() * 0.4 : 0.45 + Math.random() * 0.35;
+      p.gravity = gravity;
+      p.baseScale = baseScale;
     }
   }
 
@@ -1053,16 +1117,24 @@ export class KitchenScene {
       this.highlightGroup.visible = false;
     }
 
-    // Click-to-move waypoint marker
+    // Click-to-move waypoint marker (pinned cleanly to real groundY both indoors & on asphalt streets!)
     if (state.chef.path.length > 0) {
       const dest = state.chef.path[state.chef.path.length - 1]!;
       const [wx, wz] = gridToWorld(dest.x, dest.z);
-      this.waypointRing.position.set(wx, 0.04, wz);
+      const destY = getGroundHeight(wx, wz);
+      this.waypointRing.position.set(wx, destY + 0.04, wz);
       const pulse = 0.46 + Math.sin(nowSec * 9) * 0.08;
       this.waypointRing.scale.set(pulse, 0.03, pulse);
       this.waypointRing.visible = true;
     } else {
       this.waypointRing.visible = false;
+    }
+
+    // Subtle rising chilled mist when the chef carries a fresh cold milkshake!
+    if (state.chef.holding?.kind === 'cup_filled' && Math.random() < 0.09) {
+      const hx = cx + Math.sin(state.chef.facing) * 0.42;
+      const hz = cz + Math.cos(state.chef.facing) * 0.42;
+      this.spawnParticles(hx, state.chef.y + 1.15, hz, '#f6fbfd', 1, 0.22, -0.55, 0.06);
     }
 
     // 3. Crate fruit gentle showcase spin
@@ -1117,7 +1189,12 @@ export class KitchenScene {
           vis.chunks.visible = b.fruits.length > 0 && b.blendProgress < 65;
 
           if (b.fruits.length > 0) {
-            const mix = simulateMix(this.atlas, buildBlenderMixConfig(b));
+            const mixSig = `${b.fruits.map((f) => `${f.id}:${f.parts}`).join(',')}|${b.base ?? ''}|${Math.floor(b.blendProgress / 5)}`;
+            if (vis.lastMixSig !== mixSig || !vis.cachedMix) {
+              vis.lastMixSig = mixSig;
+              vis.cachedMix = simulateMix(this.atlas, buildBlenderMixConfig(b));
+            }
+            const mix = vis.cachedMix;
             vis.chunkMats.forEach((cm, ci) => {
               const pal = mix.chunkPalettes[ci % mix.chunkPalettes.length]!;
               cm.color.set(pal[ci % pal.length]!);
@@ -1237,26 +1314,28 @@ export class KitchenScene {
       }
     }
 
-    // 7. Voxel Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i]!;
+    // 7. Zero-GC Pooled Voxel Particles
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const p = this.particlePool[i]!;
+      if (!p.active) continue;
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particleGroup.remove(p.mesh);
-        this.particles.splice(i, 1);
+        p.active = false;
+        p.mesh.visible = false;
         continue;
       }
       p.vy -= p.gravity * dt;
       p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.06, p.mesh.position.y + p.vy * dt);
+      const floorY = getGroundHeight(p.mesh.position.x, p.mesh.position.z) + 0.04;
+      p.mesh.position.y = p.gravity < 0 ? p.mesh.position.y + p.vy * dt : Math.max(floorY, p.mesh.position.y + p.vy * dt);
       p.mesh.position.z += p.vz * dt;
       p.mesh.rotation.x += dt * 7;
       p.mesh.rotation.y += dt * 5;
-      const s = 0.085 * (1 - p.life / p.maxLife);
+      const s = p.baseScale * (1 - p.life / p.maxLife);
       p.mesh.scale.setScalar(Math.max(0.005, s));
     }
 
-    // 8. Smooth Multi-Mode Camera (Free 360° Isometric / Third-Person Chase / First-Person Eyes)
+    // 8. Smooth Multi-Mode Camera (Frame-Rate-Independent Exponential Damping!)
     if (this.shakeIntensity > 0.002) {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4);
     } else {
@@ -1265,8 +1344,8 @@ export class KitchenScene {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const syShake = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const desiredPos = new THREE.Vector3();
-    const desiredTarget = new THREE.Vector3();
+    const desiredPos = this.tmpDesiredPos;
+    const desiredTarget = this.tmpDesiredTarget;
     let desiredFov = 35;
 
     const dashFovBoost = state.chef.dashTimer > 0 ? 2.4 : 0;
@@ -1325,8 +1404,8 @@ export class KitchenScene {
       );
     }
 
-    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
-      this.camera.fov += (desiredFov - this.camera.fov) * Math.min(1, dt * 10);
+    if (Math.abs(this.camera.fov - desiredFov) > 0.04) {
+      this.camera.fov += (desiredFov - this.camera.fov) * (1 - Math.exp(-10 * dt));
       this.camera.updateProjectionMatrix();
     }
 
@@ -1335,7 +1414,7 @@ export class KitchenScene {
       this.curCamTarget.set(desiredTarget.x, desiredTarget.y, desiredTarget.z);
       this.camInitialized = true;
     } else {
-      const k = Math.min(1, dt * 11);
+      const k = 1 - Math.exp(-11 * dt);
       this.curCamPos.x += (desiredPos.x - this.curCamPos.x) * k;
       this.curCamPos.y += (desiredPos.y - this.curCamPos.y) * k;
       this.curCamPos.z += (desiredPos.z - this.curCamPos.z) * k;
@@ -1471,11 +1550,11 @@ export class KitchenScene {
 
   pickTileAt(clientX: number, clientY: number): { x: number; z: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
+    this.tmpNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(this.tmpNdc, this.camera);
 
     const hits = this.raycaster.intersectObjects(this.stationHitboxes, false);
     if (hits.length > 0) {
@@ -1485,23 +1564,53 @@ export class KitchenScene {
       }
     }
 
-    const floorY0 = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(floorY0, hit)) return null;
-    const gx = Math.floor(hit.x + GRID_W / 2);
-    const gz = Math.floor(hit.z + GRID_H / 2);
+    if (!this.raycaster.ray.intersectPlane(this.tmpFloorPlane, this.tmpFloorHit)) return null;
+    const gx = Math.floor(this.tmpFloorHit.x + GRID_W / 2);
+    const gz = Math.floor(this.tmpFloorHit.z + GRID_H / 2);
     if (gx < 0 || gz < 0 || gx >= GRID_W || gz >= GRID_H) return null;
     return { x: gx, z: gz };
   }
 
+  /** Picks either an exact indoor station tile OR any outdoor ground point for universal click-to-walk! */
+  pickWorldTargetAt(clientX: number, clientY: number): { kind: 'tile'; x: number; z: number } | { kind: 'world'; wx: number; wz: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.tmpNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.tmpNdc, this.camera);
+
+    const hits = this.raycaster.intersectObjects(this.stationHitboxes, false);
+    if (hits.length > 0) {
+      const ud = hits[0]!.object.userData as { gx?: number; gz?: number };
+      if (typeof ud.gx === 'number' && typeof ud.gz === 'number') {
+        return { kind: 'tile', x: ud.gx, z: ud.gz };
+      }
+    }
+
+    if (!this.raycaster.ray.intersectPlane(this.tmpFloorPlane, this.tmpFloorHit)) return null;
+    const gx = Math.floor(this.tmpFloorHit.x + GRID_W / 2);
+    const gz = Math.floor(this.tmpFloorHit.z + GRID_H / 2);
+    if (gx >= 0 && gz >= 0 && gx < GRID_W && gz < GRID_H) {
+      return { kind: 'tile', x: gx, z: gz };
+    }
+    return { kind: 'world', wx: this.tmpFloorHit.x, wz: this.tmpFloorHit.z };
+  }
+
+  /** Greets the nearest seated café guest if the chef is standing nearby! */
+  greetNearbyGuest(state: KitchenGameState): boolean {
+    const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
+    return this.living.greetNearestGuest(cx, cz);
+  }
+
   projectTileTop(tx: number, tz: number, y = 1.9): { x: number; y: number; visible: boolean } {
     const [wx, wz] = gridToWorld(tx + 0.5, tz + 0.5);
-    const v = new THREE.Vector3(wx, y, wz);
+    const v = this.tmpProjVec.set(wx, y, wz);
     v.project(this.camera);
     const visible = v.z >= -1 && v.z <= 1 && v.x >= -1.1 && v.x <= 1.1 && v.y >= -1.1 && v.y <= 1.1;
     return {
-      x: ((v.x + 1) * 0.5) * this.width,
-      y: ((1 - v.y) * 0.5) * this.height,
+      x: Math.round(((v.x + 1) * 0.5) * this.width * 2) / 2,
+      y: Math.round(((1 - v.y) * 0.5) * this.height * 2) / 2,
       visible,
     };
   }
