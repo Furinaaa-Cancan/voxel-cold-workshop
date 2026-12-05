@@ -13,6 +13,7 @@ import {
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.ts';
 import type { AtlasIndex, BaseLiquidId } from '../types.ts';
 import { buildCoolCornerArchitecture } from './voxelArchitecture.ts';
+import { LivingNeighborhood } from './livingWorld.ts';
 import {
   VOXEL_GLASS_MAT,
   VOXEL_GLOW_MAT,
@@ -119,6 +120,7 @@ export class KitchenScene {
   private warmLights: THREE.PointLight[] = [];
   private sunbeams: THREE.Mesh[] = [];
   private fullRoofGroup: THREE.Group | null = null;
+  private living: LivingNeighborhood;
   private mood: LightingMood = 'day';
 
   private chefRig: VoxelChefRig;
@@ -231,6 +233,9 @@ export class KitchenScene {
     this.scene.add(street.group);
     this.warmLights.push(...street.streetLights);
     setWorldColliders([...arch.colliders, ...street.colliders]);
+
+    this.living = new LivingNeighborhood();
+    this.scene.add(this.living.group);
 
     // Subtle matte voxel corner brackets for facing & hover feedback
     this.highlightGroup = this.createBracketHighlight('#79a87c', 0.88);
@@ -635,6 +640,7 @@ export class KitchenScene {
         this.spawnParticles(wx, 0.16, wz, '#f6efe4', 7, 1.3);
       } else if (ev.type === 'serve_ok') {
         this.bellBounce = 1;
+        this.living.celebrateGuests();
         this.spawnParticles(wx, 1.25, wz, ev.color ?? '#f2b8b5', 16, 3.3);
         this.spawnParticles(wx, 1.25, wz, '#f5d07a', 12, 3.0);
         this.spawnParticles(wx, 1.25, wz, '#8cb87a', 10, 2.6);
@@ -648,6 +654,7 @@ export class KitchenScene {
 
   render(state: KitchenGameState, dt: number, nowSec: number): void {
     this.syncCrates(state.crateFruits);
+    this.living.update(dt, nowSec);
 
     // 1. Voxel Chef locomotion, bouncy toque & holding pose
     const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
@@ -943,11 +950,16 @@ export class KitchenScene {
     } else if (this.cameraMode === 'third') {
       desiredFov = 52;
       const pitch = Math.max(0.18, Math.min(1.05, this.camPitch));
-      const dist = this.thirdDist;
+      let dist = this.thirdDist;
       desiredTarget.set(cx + Math.sin(this.camYaw) * 0.55, 1.32, cz + Math.cos(this.camYaw) * 0.55);
+      // Soft spring-arm pull-in when backing near the back/east shop walls!
+      const rawX = desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch);
+      const rawZ = desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch);
+      if (rawZ < -3.45 && cz > -3.5) dist = Math.min(dist, Math.max(1.8, (desiredTarget.z + 3.45) / Math.max(0.2, Math.cos(this.camYaw) * Math.cos(pitch))));
+      if (rawX > 8.85 && cx < 8.9) dist = Math.min(dist, Math.max(1.8, (8.85 - desiredTarget.x) / Math.max(0.2, -Math.sin(this.camYaw) * Math.cos(pitch))));
       desiredPos.set(
         desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx * 0.5,
-        Math.max(0.55, desiredTarget.y + Math.sin(pitch) * dist) + syShake * 0.5,
+        Math.max(0.75, desiredTarget.y + Math.sin(pitch) * dist) + syShake * 0.5,
         desiredTarget.z - Math.cos(this.camYaw) * dist * Math.cos(pitch),
       );
     } else {
@@ -1079,6 +1091,11 @@ export class KitchenScene {
     } else if (this.cameraMode === 'iso') {
       this.camZoom = Math.max(0.52, Math.min(1.75, this.camZoom + delta));
     }
+  }
+
+  captureSnapshot(): string {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL('image/png');
   }
 
   resize(): void {

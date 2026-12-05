@@ -18,6 +18,8 @@ export class WorkbenchSynth {
 
   private lastChopAt = -1;
   private lastServedAt = -1;
+  private bgmTimer = 1.2;
+  private bgmChordIdx = 0;
 
   setEnabled(on: boolean): void {
     this.enabled = on;
@@ -349,6 +351,48 @@ export class WorkbenchSynth {
       gain.connect(this.ctx.destination);
       osc.start(now + idx * 0.075);
       osc.stop(now + idx * 0.075 + 0.5);
+    });
+  }
+
+  /**
+   * Gentle healing Lo-Fi Rhodes chord ambience (Fmaj7 -> Em7 -> Dm7 -> Cmaj7).
+   * Quieter outdoors where breeze/fountain feels airy, warmer inside COOL CORNER.
+   */
+  stepAmbience(dt: number, outdoorsFactor = 0): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    this.bgmTimer -= dt;
+    if (this.bgmTimer > 0) return;
+    this.bgmTimer = 4.4;
+
+    const chords: number[][] = [
+      [174.61, 220.0, 261.63, 329.63, 392.0], // Fmaj9
+      [164.81, 246.94, 293.66, 392.0],        // Em7
+      [146.83, 220.0, 261.63, 329.63],        // Dm9
+      [130.81, 196.0, 246.94, 329.63],        // Cmaj7
+    ];
+    const notes = chords[this.bgmChordIdx % chords.length]!;
+    this.bgmChordIdx++;
+
+    const now = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = outdoorsFactor > 0.5 ? 580 : 960;
+    lp.connect(this.ctx.destination);
+
+    const vol = (outdoorsFactor > 0.5 ? 0.0085 : 0.0135);
+    notes.forEach((hz, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz, now + idx * 0.09);
+      g.gain.setValueAtTime(0.0001, now + idx * 0.09);
+      g.gain.linearRampToValueAtTime(vol, now + idx * 0.09 + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 3.9);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(now + idx * 0.09);
+      osc.stop(now + idx * 0.09 + 4.1);
     });
   }
 

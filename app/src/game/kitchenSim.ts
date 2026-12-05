@@ -151,6 +151,7 @@ export interface KitchenGameState {
   shiftDuration: number;
   shiftOver: boolean;
   lastServed: {
+    config: MixConfig;
     sim: SimulationResult;
     score: number;
     matched: boolean;
@@ -869,7 +870,7 @@ function serveCup(
     state.score += basePts;
     state.coins += Math.round(basePts * 0.5);
     state.combo += 1;
-    state.lastServed = { sim: cup.sim, score: basePts, matched: true, rank };
+    state.lastServed = { config: cup.config, sim: cup.sim, score: basePts, matched: true, rank };
     state.events.push({
       type: 'serve_ok',
       x: tile.x + 0.5,
@@ -917,7 +918,7 @@ function serveCup(
 
     state.score += pts;
     state.coins += coins;
-    state.lastServed = { sim: cup.sim, score: pts, matched: true, rank };
+    state.lastServed = { config: cup.config, sim: cup.sim, score: pts, matched: true, rank };
     state.events.push({
       type: 'serve_ok',
       x: tile.x + 0.5,
@@ -932,7 +933,7 @@ function serveCup(
     state.orders.push(spawnKitchenOrder(state, state.servedCount + state.orders.length + 1));
   } else {
     state.combo = 0;
-    state.lastServed = { sim: cup.sim, score: 0, matched: false, rank: 'C' };
+    state.lastServed = { config: cup.config, sim: cup.sim, score: 0, matched: false, rank: 'C' };
     state.events.push({
       type: 'serve_miss',
       x: tile.x + 0.5,

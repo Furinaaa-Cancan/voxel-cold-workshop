@@ -1,7 +1,11 @@
 import './style.css';
 
 import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
-import { BASE_LIQUIDS } from './simulation/engine.js';
+import { BASE_LIQUIDS, decodeMixFromParams, simulateMix } from './simulation/engine.js';
+import {
+  buildShareableRecipeUrl,
+  renderCreationPostcard,
+} from './ui/creationCard.js';
 import {
   blenderTextureKey,
   commandChefToTile,
@@ -22,7 +26,7 @@ import { FruitInspectorViewer } from './scene/fruitPreview.js';
 import { WorkbenchSynth } from './audio/synth.js';
 import { detectLocale } from './i18n/translations.js';
 import { modelUrl } from './catalog/atlas.js';
-import type { AtlasIndex, BaseLiquidId, Locale, TextureSummary } from './types.js';
+import type { AtlasIndex, BaseLiquidId, Locale, MixConfig, SimulationResult, TextureSummary } from './types.js';
 
 function el<T extends Element = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -51,15 +55,31 @@ async function boot(): Promise<void> {
 
   let locale: Locale = detectLocale();
   const saved = loadProgress();
-  let mode: 'rush' | 'free' = 'rush';
-  let game: KitchenGameState = createKitchenGame(atlas, mode, undefined, saved.unlockedFamilies);
+  // Default hero mode: Cozy Barista & Street Stroll ('free')!
+  let mode: 'rush' | 'free' = 'free';
+  const sharedMix = decodeMixFromParams(window.location.search, atlas);
+  let initialCrates: [string, string, string, string] | undefined;
+  if (sharedMix) {
+    const picked = sharedMix.fruits.map((f) => f.id);
+    const fallback = [
+      'ST-01_florida_brilliance',
+      'MG-01_tommy_atkins',
+      'AV-01_hass',
+      'BB-05_pink_lemonade',
+    ];
+    initialCrates = [0, 1, 2, 3].map((i) => picked[i] ?? fallback[i]!) as [string, string, string, string];
+  }
+  let game: KitchenGameState = createKitchenGame(atlas, mode, initialCrates, saved.unlockedFamilies);
   let activeCrateSlot = 0;
   let searchQuery = '';
   let famFilter = 'all';
   let hoveredTile: { x: number; z: number } | null = null;
   let inspectedFruitId = game.crateFruits[0];
   let inspector: FruitInspectorViewer | null = null;
-  let onTitleScreen = true;
+  let onTitleScreen = !sharedMix;
+  let photoMode = false;
+  let creationCount = Math.max(1, saved.served + 1);
+  let activeCardData: { config: MixConfig; sim: SimulationResult; snapshotDataUrl: string } | null = null;
 
   const synth = new WorkbenchSynth();
   let soundOn = true;
@@ -70,7 +90,10 @@ async function boot(): Promise<void> {
   const host = el('canvas-host');
   const scene = new KitchenScene(host, atlas);
   scene.buildRoom(game);
-  scene.setTitleShowcase(true);
+  scene.setTitleShowcase(onTitleScreen);
+  if (sharedMix) {
+    el('title-overlay').hidden = true;
+  }
 
   const worldOverlay = el('world-overlay');
   const floatPops = el('float-pops');
@@ -144,8 +167,11 @@ async function boot(): Promise<void> {
     el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
     el('cam-btn').textContent = cameraModeLabel(scene.getCameraMode());
-    el('mode-btn').textContent = mode === 'rush' ? (zh() ? '营业' : 'Rush') : (zh() ? '自由' : 'Free');
+    el('mode-btn').textContent = mode === 'rush' ? (zh() ? '限时' : 'Rush') : (zh() ? '漫游' : 'Cozy');
+    el('score-strip').hidden = mode === 'free';
     el('crates-btn').textContent = '456';
+    el('card-btn').textContent = zh() ? '作品卡' : 'Card';
+    el('photo-btn').textContent = zh() ? '摄影' : 'Photo';
     el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '开顶' : 'Open') : (zh() ? '屋顶' : 'Roof');
     el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Day') : (zh() ? '黄昏' : 'Dusk');
     el('sound-btn').textContent = zh() ? (soundOn ? '音效' : '静音') : soundOn ? 'Audio' : 'Muted';
@@ -157,9 +183,18 @@ async function boot(): Promise<void> {
     el('lbl-restart').textContent = zh() ? '重开' : 'Reset';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
     el('title-heading').textContent = zh() ? '体素冷饮工坊' : 'Voxel Cold Workshop';
-    el('start-rush').textContent = zh() ? '开始营业' : 'Kitchen Rush';
-    el('start-free').textContent = zh() ? '自由漫游' : 'Free Roam';
+    el('start-free').textContent = zh() ? '进入漫游调饮' : 'Cozy Barista';
+    el('start-rush').textContent = zh() ? '限时挑战' : 'Kitchen Rush';
     el('start-atlas').textContent = zh() ? '456 图鉴' : '3D Atlas';
+    el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
+    el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
+    el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';
+    el('lbl-card-title').textContent = zh() ? '作品命名' : 'Creation Title';
+    el('lbl-card-author').textContent = zh() ? '创作者署名' : 'Creator Signature';
+    el('card-download-btn').textContent = zh() ? '下载高清明信片 PNG' : 'Download Postcard PNG';
+    el('card-copy-btn').textContent = zh() ? '复制作品分享链接' : 'Copy Shareable Link';
+    el('card-reshoot-btn').textContent = zh() ? '换角度重拍' : 'Reshoot Angle';
+    el('card-close').textContent = zh() ? '关闭 ×' : 'Close ×';
     el('insp-stock-btn').textContent = zh() ? `上架到货架 0${activeCrateSlot + 1}` : `Stock Crate 0${activeCrateSlot + 1}`;
     el('random-crates-btn').textContent = zh() ? '随机换货' : 'Random 4';
     el('crates-close').textContent = zh() ? '完成 ×' : 'Done ×';
@@ -483,6 +518,12 @@ async function boot(): Promise<void> {
     } else if (e.code === 'KeyV') {
       e.preventDefault();
       if (!e.repeat) cycleCameraMode();
+    } else if (e.code === 'KeyP') {
+      e.preventDefault();
+      if (!e.repeat) togglePhotoMode();
+    } else if (e.code === 'Escape') {
+      if (photoMode) togglePhotoMode(false);
+      if (!el('creation-modal').hidden) el('creation-modal').hidden = true;
     }
   });
 
@@ -495,7 +536,7 @@ async function boot(): Promise<void> {
   let lastPtrY = 0;
 
   host.addEventListener('pointerdown', (e) => {
-    if (!el('crates-modal').hidden || !el('shift-modal').hidden || onTitleScreen) return;
+    if (!el('crates-modal').hidden || !el('shift-modal').hidden || !el('creation-modal').hidden || onTitleScreen) return;
     unlockAudio();
     if (e.button === 2) {
       const hit = scene.pickTileAt(e.clientX, e.clientY);
@@ -552,9 +593,113 @@ async function boot(): Promise<void> {
     { passive: false },
   );
 
+  function togglePhotoMode(force?: boolean): void {
+    photoMode = force !== undefined ? force : !photoMode;
+    document.body.classList.toggle('photo-mode', photoMode);
+    el('photo-bar').hidden = !photoMode;
+    el('photo-btn').classList.toggle('active', photoMode);
+  }
+
+  async function refreshPostcardCanvas(): Promise<void> {
+    if (!activeCardData) return;
+    const canvas = el<HTMLCanvasElement>('postcard-canvas');
+    const titleVal = el<HTMLInputElement>('card-title-input').value;
+    const authorVal = el<HTMLInputElement>('card-author-input').value;
+    await renderCreationPostcard(canvas, {
+      atlas,
+      config: activeCardData.config,
+      sim: activeCardData.sim,
+      locale,
+      snapshotDataUrl: activeCardData.snapshotDataUrl,
+      customTitle: titleVal,
+      author: authorVal,
+      creationNo: creationCount,
+    });
+  }
+
+  async function openCreationStudio(explicitConfig?: MixConfig, explicitSim?: SimulationResult): Promise<void> {
+    let config = explicitConfig;
+    let sim = explicitSim;
+    if (!config || !sim) {
+      if (game.chef.holding?.kind === 'cup_filled') {
+        config = game.chef.holding.config;
+        sim = game.chef.holding.sim;
+      } else if (game.lastServed) {
+        config = game.lastServed.config;
+        sim = game.lastServed.sim;
+      } else {
+        config = {
+          fruits: [
+            { id: game.crateFruits[0], parts: 2 },
+            { id: game.crateFruits[1], parts: 1 },
+          ],
+          base: 'milk',
+          ice: 35,
+          blend: 74,
+        };
+        sim = simulateMix(atlas, config);
+      }
+    }
+    const snapshotDataUrl = scene.captureSnapshot();
+    activeCardData = { config, sim, snapshotDataUrl };
+    el<HTMLInputElement>('card-title-input').value = zh() ? sim.titleZh : sim.titleEn;
+    el('creation-modal').hidden = false;
+    await refreshPostcardCanvas();
+  }
+
   el('cam-btn').addEventListener('click', () => {
     unlockAudio();
     cycleCameraMode();
+  });
+
+  el('card-btn').addEventListener('click', () => {
+    unlockAudio();
+    void openCreationStudio();
+  });
+
+  el('photo-btn').addEventListener('click', () => {
+    unlockAudio();
+    togglePhotoMode();
+  });
+  el('photo-exit').addEventListener('click', () => togglePhotoMode(false));
+  el('photo-snap').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = scene.captureSnapshot();
+    a.download = `cool-corner-${Date.now()}.png`;
+    a.click();
+    showToast(zh() ? '已保存高清街景照片！' : 'Saved 3D street photo!');
+  });
+
+  el('card-close').addEventListener('click', () => {
+    el('creation-modal').hidden = true;
+  });
+  el('card-reshoot-btn').addEventListener('click', () => {
+    el('creation-modal').hidden = true;
+    showToast(zh() ? '调好镜头后点击「作品卡」即可重拍' : 'Frame your shot and click Card to reshoot');
+  });
+  el<HTMLInputElement>('card-title-input').addEventListener('input', () => {
+    void refreshPostcardCanvas();
+  });
+  el<HTMLInputElement>('card-author-input').addEventListener('input', () => {
+    void refreshPostcardCanvas();
+  });
+  el('card-download-btn').addEventListener('click', () => {
+    const canvas = el<HTMLCanvasElement>('postcard-canvas');
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `cool-corner-creation-${String(creationCount).padStart(3, '0')}.png`;
+    a.click();
+    showToast(zh() ? '作品明信片已下载！' : 'Postcard PNG downloaded!');
+  });
+  el('card-copy-btn').addEventListener('click', async () => {
+    if (!activeCardData) return;
+    const url = buildShareableRecipeUrl(activeCardData.config, atlas, locale);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(zh() ? '分享链接已复制，发给朋友即可复刻！' : 'Shareable recipe link copied!');
+    } catch {
+      showToast(url);
+    }
   });
 
   el('btn-interact').addEventListener('click', () => {
@@ -650,6 +795,14 @@ async function boot(): Promise<void> {
 
   applyLocale();
 
+  // If opened from a friend's shared creation link, preview their postcard right away!
+  if (sharedMix) {
+    const sharedSim = simulateMix(atlas, sharedMix);
+    window.setTimeout(() => {
+      void openCreationStudio(sharedMix, sharedSim);
+    }, 450);
+  }
+
   // ==================== MAIN LOOP ====================
   let lastNow = performance.now();
   let lastHudSync = 0;
@@ -658,7 +811,11 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
 
-    const modalOpen = onTitleScreen || !el('crates-modal').hidden || !el('shift-modal').hidden;
+    const modalOpen =
+      onTitleScreen ||
+      !el('crates-modal').hidden ||
+      !el('shift-modal').hidden ||
+      !el('creation-modal').hidden;
     if (!modalOpen && !game.shiftOver) {
       let forwardInput = 0;
       let rightInput = 0;
@@ -722,13 +879,23 @@ async function boot(): Promise<void> {
           if (pair) spawnWorldPop(ev.x, ev.z, zh() ? pair[1] : pair[0], true);
         } else if (ev.type === 'serve_ok') {
           synth.playComboServe(ev.combo ?? 1);
-          spawnWorldPop(ev.x, ev.z, ev.label ?? '+100');
+          spawnWorldPop(ev.x, ev.z, ev.label ?? '★');
           const p = loadProgress();
           p.coins += Math.round((ev.score ?? 50) * 0.5);
           p.served += 1;
+          creationCount = p.served;
           p.unlockedFamilies = [...game.unlockedFamilies];
           saveProgress(p);
           renderOrders();
+          // In Cozy Barista mode, gracefully open the Shareable Creation Postcard after the cup glides down!
+          if (game.mode === 'free' && game.lastServed) {
+            const served = game.lastServed;
+            window.setTimeout(() => {
+              if (el('creation-modal').hidden) {
+                void openCreationStudio(served.config, served.sim);
+              }
+            }, 850);
+          }
         } else if (ev.type === 'serve_miss') {
           synth.playTrash();
           spawnWorldPop(ev.x, ev.z, zh() ? '点单不符!' : 'WRONG ORDER!', true);
@@ -741,6 +908,8 @@ async function boot(): Promise<void> {
 
     const anyBlending = game.tiles.some((t) => t.kind === 'blender' && t.blender?.running);
     synth.update(22, anyBlending && !modalOpen, anyBlending ? 0.75 : 0, 80);
+    const chefWorldZ = game.chef.z - game.height / 2;
+    synth.stepAmbience(dt, chefWorldZ > 4.2 ? 1 : 0);
 
     scene.render(game, dt, now * 0.001);
     renderWorldOverlays();
