@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadNormalizedFruitModel } from '../catalog/atlas.js';
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.js';
 import {
@@ -11,6 +12,48 @@ import {
   type KitchenGameState,
 } from '../game/kitchenSim.js';
 import type { AtlasIndex, BaseLiquidId } from '../types.js';
+
+const propLoader = new GLTFLoader();
+const propCache = new Map<string, Promise<THREE.Group | null>>();
+
+function loadBlenderProp(filename: string): Promise<THREE.Group | null> {
+  const existing = propCache.get(filename);
+  if (existing) {
+    return existing.then((g) => (g ? g.clone(true) : null));
+  }
+  const p = new Promise<THREE.Group | null>((resolve) => {
+    propLoader.load(
+      `./models/${filename}`,
+      (gltf) => {
+        const root = gltf.scene;
+        root.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            const isGlass = mats.some((m) => m && m.transparent);
+            mesh.castShadow = !isGlass;
+            mesh.receiveShadow = true;
+          }
+        });
+        resolve(root);
+      },
+      undefined,
+      () => resolve(null),
+    );
+  });
+  propCache.set(filename, p);
+  return p.then((g) => (g ? g.clone(true) : null));
+}
+
+function attachBlenderProp(parent: THREE.Group, filename: string, opts: { x?: number; y?: number; z?: number; rotY?: number; scale?: number } = {}): void {
+  void loadBlenderProp(filename).then((model) => {
+    if (!model) return;
+    model.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
+    if (opts.rotY) model.rotation.y = opts.rotY;
+    if (opts.scale) model.scale.setScalar(opts.scale);
+    parent.add(model);
+  });
+}
 
 export type LightingMood = 'day' | 'golden';
 
@@ -517,12 +560,18 @@ export class KitchenScene {
       this.sunbeams.push(beam);
     }
 
-    // ---- OUTDOOR COOL CORNER TERRACE: PASTEL PINK UMBRELLAS, CAFE TABLES, TREES & PLANTERS ----
+    // Iconic COOL CORNER Rooftop Sculpted Ice-Cream Landmark (Blender GLB!)
+    const rooftopSign = new THREE.Group();
+    rooftopSign.position.set(3.2, 2.95, backZ + 0.55);
+    rooftopSign.rotation.z = -0.14;
+    env.add(rooftopSign);
+    attachBlenderProp(rooftopSign, 'rooftop_icecream.glb', { scale: 1.05 });
+
+    // ---- OUTDOOR COOL CORNER TERRACE: BLENDER-SCULPTED PASTEL UMBRELLAS, TREES & PLANTERS ----
     this.buildPatioSet(env, 7.6, -1.6);
     this.buildPatioSet(env, 7.5, 2.4);
     this.buildPatioSet(env, -7.5, 1.2);
 
-    // Lush sunlit corner street trees (casting airy botanical vibe!)
     this.buildStreetTree(env, -7.4, -4.6, 1.15);
     this.buildStreetTree(env, 7.8, -4.5, 1.05);
     this.buildStreetTree(env, -7.8, 4.4, 0.92);
@@ -540,28 +589,7 @@ export class KitchenScene {
     const g = new THREE.Group();
     g.position.set(x, -0.13, z);
     parent.add(g);
-
-    // Round blonde-wood cafe table
-    g.add(makeCyl(0.06, 0.72, '#d3b58d', { y: 0.36 }));
-    g.add(makeCyl(0.56, 0.06, '#f6efe3', { y: 0.74 }));
-
-    // 2 cute blush-pink stools around table
-    for (const [dx, dz] of [[-0.78, 0.2], [0.76, -0.22]]) {
-      g.add(makeCyl(0.04, 0.44, '#c9ab82', { x: dx, y: 0.22, z: dz }));
-      g.add(makeCyl(0.24, 0.08, '#f3c1bd', { x: dx, y: 0.46, z: dz }));
-    }
-
-    // Iconic COOL CORNER Pastel-Pink Patio Umbrella!
-    g.add(makeCyl(0.04, 2.25, '#e8d9c0', { y: 1.15 }));
-    const canopyMat = new THREE.MeshStandardMaterial({ color: '#f3b7b5', roughness: 0.72 });
-    const canopy = new THREE.Mesh(CONE_GEO, canopyMat);
-    canopy.scale.set(2.35, 0.56, 2.35);
-    canopy.position.set(0, 2.38, 0);
-    canopy.castShadow = true;
-    canopy.receiveShadow = true;
-    g.add(canopy);
-    // Scalloped cream rim under umbrella
-    g.add(makeCyl(1.14, 0.05, '#fbf5ee', { y: 2.1 }));
+    attachBlenderProp(g, 'patio_umbrella_set.glb', { rotY: (x + z) * 0.2 });
   }
 
   private buildStreetTree(parent: THREE.Group, x: number, z: number, scale: number): void {
@@ -569,29 +597,7 @@ export class KitchenScene {
     g.position.set(x, -0.13, z);
     g.scale.setScalar(scale);
     parent.add(g);
-
-    // Cream square tree pit
-    g.add(makeBox(1.3, 0.24, 1.3, '#f4eee3', { y: 0.12 }));
-    g.add(makeBox(1.05, 0.26, 1.05, '#8c775c', { y: 0.13 }));
-    // Slender warm timber trunk
-    g.add(makeCyl(0.14, 1.9, '#b89470', { y: 1.0 }));
-    // Layered soft botanical green foliage puffs (inspired by Cool Corner drawings)
-    const greens = ['#7fa368', '#91b377', '#6c9157', '#a2c187'];
-    const puffs: Array<[number, number, number, number]> = [
-      [0, 2.5, 0, 1.55],
-      [-0.65, 2.15, 0.4, 1.15],
-      [0.68, 2.25, -0.25, 1.2],
-      [0.15, 2.95, 0.35, 1.05],
-      [-0.35, 2.7, -0.5, 1.0],
-    ];
-    puffs.forEach(([px, py, pz, r], i) => {
-      const m = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: greens[i % greens.length], roughness: 0.85 }));
-      m.scale.set(r, r * 0.82, r);
-      m.position.set(px, py, pz);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      g.add(m);
-    });
+    attachBlenderProp(g, 'street_tree.glb', { rotY: x * 0.4 });
   }
 
   private buildPlanterBox(parent: THREE.Group, x: number, z: number, width: number): void {
@@ -613,91 +619,55 @@ export class KitchenScene {
     }
   }
 
-  // ==================== DESIGNER CAFE STATIONS ====================
+  // ==================== BLENDER-CRAFTED DESIGNER CAFE STATIONS ====================
 
-  private buildDesignerCabinet(parent: THREE.Group, topColor = '#fcf9f3'): void {
-    // Fluted blonde oak lower cabinet + thin crisp white marble counter top + recessed toe-kick
-    parent.add(makeBox(0.92, 0.1, 0.92, '#c8b69b', { y: 0.05 }));
-    parent.add(makeBox(0.96, 0.7, 0.96, '#ffffff', { y: 0.45, map: this.flutedOakTex, roughness: 0.78 }));
-    parent.add(makeBox(1.0, 0.1, 1.0, topColor, { y: 0.85, roughness: 0.45 }));
-    // Delicate champagne brass pull
-    parent.add(makeBox(0.28, 0.035, 0.04, '#d9bf86', { y: 0.62, z: 0.49, metalness: 0.4, roughness: 0.35 }));
+  private buildDesignerCabinet(parent: THREE.Group, _topColor = '#fcf9f3'): void {
+    attachBlenderProp(parent, 'cabinet_counter.glb');
   }
 
   private buildCrate(parent: THREE.Group, slot: number): void {
-    this.buildDesignerCabinet(parent, '#f7f1e6');
-    // Sunlit slatted market basket resting on counter
-    parent.add(makeBox(0.84, 0.18, 0.84, '#d4af7e', { y: 0.97 }));
-    parent.add(makeBox(0.74, 0.12, 0.74, '#b89162', { y: 1.0 }));
-    // Cute pastel front tag plaque
-    parent.add(makeBox(0.44, 0.14, 0.04, '#fbf7ef', { y: 0.98, z: 0.43 }));
-
+    attachBlenderProp(parent, 'crate_station.glb');
     const anchor = new THREE.Group();
-    anchor.position.set(0, 1.03, 0);
+    anchor.position.set(0, 1.05, 0);
     parent.add(anchor);
     this.crateAnchors[slot] = anchor;
   }
 
   private buildSink(parent: THREE.Group): void {
-    this.buildDesignerCabinet(parent, '#faf7f1');
-    // White ceramic farmhouse apron basin
-    parent.add(makeBox(0.78, 0.14, 0.7, '#eef3f2', { y: 0.86, roughness: 0.35 }));
-    parent.add(makeBox(0.68, 0.08, 0.6, '#9ad7e6', { y: 0.88, transparent: true, opacity: 0.72, roughness: 0.15 }));
-    // Curved champagne-brass gooseneck faucet
-    parent.add(makeCyl(0.035, 0.44, '#d8bc82', { y: 1.12, z: -0.34, metalness: 0.5, roughness: 0.3 }));
-    parent.add(makeBox(0.06, 0.06, 0.28, '#d8bc82', { y: 1.32, z: -0.22, metalness: 0.5, roughness: 0.3 }));
-    parent.add(makeCyl(0.035, 0.12, '#d8bc82', { y: 1.24, z: -0.09, metalness: 0.5, roughness: 0.3 }));
-
+    attachBlenderProp(parent, 'sink_station.glb');
     // Live animated water stream (toggled on whenever fruit rinses!)
-    const stream = makeCyl(0.045, 0.46, '#9de3f5', { y: 1.02, z: -0.09, transparent: true, opacity: 0.75, roughness: 0.1 });
+    const stream = makeCyl(0.04, 0.46, '#9de3f5', { y: 1.03, z: -0.1, transparent: true, opacity: 0.78, roughness: 0.1 });
     stream.visible = false;
     parent.add(stream);
     this.sinkWaterStream = stream;
   }
 
   private buildChopStation(parent: THREE.Group, key: string): void {
-    this.buildDesignerCabinet(parent);
-    // Thick end-grain warm maple chopping block
-    parent.add(makeBox(0.76, 0.07, 0.64, '#e7c99d', { y: 0.935 }));
-    parent.add(makeBox(0.72, 0.015, 0.04, '#d7b585', { y: 0.972, z: -0.18 }));
-    parent.add(makeBox(0.72, 0.015, 0.04, '#d7b585', { y: 0.972, z: 0.18 }));
-
-    // Proper metallic voxel chef's cleaver
+    attachBlenderProp(parent, 'chop_station.glb');
     const knife = new THREE.Group();
     knife.position.set(0.3, 1.02, 0);
-    knife.add(makeBox(0.03, 0.14, 0.28, '#e3e8ea', { z: -0.07, metalness: 0.65, roughness: 0.25 }));
-    knife.add(makeBox(0.055, 0.055, 0.18, '#7a5538', { y: 0.03, z: 0.15 }));
+    attachBlenderProp(knife, 'chef_knife.glb');
     parent.add(knife);
     this.chopKnives.set(key, knife);
   }
 
   private buildDispenser(parent: THREE.Group, baseId: BaseLiquidId): void {
     const base = BASE_LIQUIDS[baseId];
-    this.buildDesignerCabinet(parent);
-    // Stylish cafe beverage jar on brass stand
-    parent.add(makeCyl(0.26, 0.14, '#e5d4b8', { y: 0.97 }));
-    parent.add(makeCyl(0.24, 0.46, base.color, { y: 1.28, roughness: 0.45 }));
-    parent.add(makeCyl(0.27, 0.52, '#e6f4f7', { y: 1.28, transparent: true, opacity: 0.28, roughness: 0.1 }));
-    // Pastel-pink or sage wooden lid
+    attachBlenderProp(parent, 'cabinet_counter.glb');
+    parent.add(makeCyl(0.25, 0.12, '#e5d4b8', { y: 0.96 }));
+    parent.add(makeCyl(0.23, 0.46, base.color, { y: 1.26, roughness: 0.4 }));
+    parent.add(makeCyl(0.26, 0.52, '#e6f4f7', { y: 1.26, transparent: true, opacity: 0.28, roughness: 0.1 }));
     const lidCol = baseId === 'yogurt' ? '#f2b8b5' : baseId === 'ice' ? '#a5d6e6' : '#d8bc95';
-    parent.add(makeCyl(0.28, 0.07, lidCol, { y: 1.56 }));
-    parent.add(makeCyl(0.06, 0.06, '#d9bf86', { y: 1.62, metalness: 0.4 }));
-    // Little brass spigot
-    parent.add(makeBox(0.05, 0.05, 0.14, '#d9bf86', { y: 1.06, z: 0.27, metalness: 0.5 }));
+    parent.add(makeCyl(0.27, 0.065, lidCol, { y: 1.54 }));
+    parent.add(makeCyl(0.055, 0.06, '#dfbf78', { y: 1.6, metalness: 0.5 }));
+    parent.add(makeBox(0.05, 0.05, 0.14, '#dfbf78', { y: 1.05, z: 0.26, metalness: 0.5 }));
   }
 
   private buildBlender(parent: THREE.Group, key: string): void {
-    this.buildDesignerCabinet(parent);
+    attachBlenderProp(parent, 'blender_station.glb');
     const root = new THREE.Group();
     root.position.set(0, 0.9, 0);
     parent.add(root);
-
-    // Cream pastel motor base + brushed brass dial
-    root.add(makeCyl(0.28, 0.28, '#faf4e8', { y: 0.14, roughness: 0.45 }));
-    root.add(makeCyl(0.29, 0.05, '#e8c4be', { y: 0.03 }));
-    const dial = makeCyl(0.06, 0.05, '#d9bf86', { y: 0.14, z: 0.26, metalness: 0.5 });
-    dial.rotation.x = Math.PI / 2;
-    root.add(dial);
 
     const ledMat = new THREE.MeshStandardMaterial({
       color: '#a3c99b',
@@ -706,23 +676,21 @@ export class KitchenScene {
       roughness: 0.3,
     });
     const led = new THREE.Mesh(SPH_GEO, ledMat);
-    led.scale.setScalar(0.07);
+    led.scale.setScalar(0.065);
     led.position.set(0.14, 0.18, 0.24);
     root.add(led);
 
     // Glass jar assembly (vibrates when blending!)
     const jar = new THREE.Group();
-    jar.position.set(0, 0.28, 0);
+    jar.position.set(0, 0.29, 0);
     root.add(jar);
 
-    // Spinning stainless-steel cross blades
     const blades = new THREE.Group();
     blades.position.set(0, 0.06, 0);
-    blades.add(makeBox(0.32, 0.025, 0.06, '#cfd7da', { metalness: 0.8, roughness: 0.2 }));
-    blades.add(makeBox(0.06, 0.025, 0.32, '#cfd7da', { metalness: 0.8, roughness: 0.2 }));
+    blades.add(makeBox(0.32, 0.025, 0.06, '#cfd7da', { metalness: 0.85, roughness: 0.2 }));
+    blades.add(makeBox(0.06, 0.025, 0.32, '#cfd7da', { metalness: 0.85, roughness: 0.2 }));
     jar.add(blades);
 
-    // Orbiting multi-fruit chunks visible inside jar!
     const chunks = new THREE.Group();
     const chunkMats: THREE.MeshStandardMaterial[] = [];
     for (let i = 0; i < 6; i++) {
@@ -737,7 +705,6 @@ export class KitchenScene {
     chunks.visible = false;
     jar.add(chunks);
 
-    // Swirling cylindrical liquid vortex
     const liquidMat = new THREE.MeshStandardMaterial({ color: '#f3d9a4', roughness: 0.45 });
     const liquid = new THREE.Mesh(CYL_GEO, liquidMat);
     liquid.scale.set(0.38, 0.02, 0.38);
@@ -745,16 +712,13 @@ export class KitchenScene {
     liquid.visible = false;
     jar.add(liquid);
 
-    // Fluffy foam cap when blended high
     const foam = makeCyl(0.19, 0.07, '#fffdf7', { y: 0.42, roughness: 0.85 });
     foam.visible = false;
     jar.add(foam);
 
-    // Translucent glass carafe + handle
-    jar.add(makeCyl(0.24, 0.58, '#e4f2f4', { y: 0.3, transparent: true, opacity: 0.28, roughness: 0.1 }));
+    jar.add(makeCyl(0.24, 0.58, '#e4f2f4', { y: 0.3, transparent: true, opacity: 0.28, roughness: 0.08 }));
     jar.add(makeBox(0.06, 0.32, 0.09, '#d6e3e0', { x: 0.26, y: 0.31 }));
 
-    // Cream & blush lid
     const lid = new THREE.Group();
     lid.position.set(0, 0.62, 0);
     lid.add(makeCyl(0.25, 0.07, '#4f6859', { y: 0 }));
@@ -765,8 +729,7 @@ export class KitchenScene {
   }
 
   private buildCupStack(parent: THREE.Group): void {
-    this.buildDesignerCabinet(parent);
-    // Frosted chilled glasses + cute pink ceramic straw holder!
+    attachBlenderProp(parent, 'cabinet_counter.glb');
     for (let i = 0; i < 3; i++) {
       parent.add(makeCyl(0.13, 0.32, '#e6f5f7', { x: -0.2 + i * 0.18, y: 1.06, z: -0.05, transparent: true, opacity: 0.52, roughness: 0.12 }));
       parent.add(makeCyl(0.135, 0.025, '#ffffff', { x: -0.2 + i * 0.18, y: 1.22, z: -0.05 }));
@@ -778,11 +741,10 @@ export class KitchenScene {
   }
 
   private buildPass(parent: THREE.Group, hasBell: boolean): void {
-    // Signature blush-accented serving pass with moving wooden conveyor slats!
-    this.buildDesignerCabinet(parent, '#f4d9d5');
+    attachBlenderProp(parent, 'pass_station.glb');
     for (let i = 0; i < 4; i++) {
-      const slat = makeBox(0.84, 0.03, 0.14, i % 2 ? '#e9cca2' : '#dfc092', {
-        y: 0.915,
+      const slat = makeBox(0.82, 0.03, 0.14, i % 2 ? '#e9cca2' : '#dfc092', {
+        y: 0.92,
         z: -0.35 + i * 0.24,
       });
       parent.add(slat);
@@ -836,38 +798,16 @@ export class KitchenScene {
     const rightLeg = makeCyl(0.08, 0.26, '#506458', { x: 0.13, y: 0.14 });
     body.add(leftLeg, rightLeg);
 
-    // Warm cream chef apron + soft blush-pink pocket & sage scarf
-    body.add(makeBox(0.5, 0.54, 0.36, '#fffbf4', { y: 0.54, roughness: 0.85 }));
-    body.add(makeBox(0.26, 0.18, 0.04, '#f3c1bd', { y: 0.46, z: 0.19 }));
-    body.add(makeBox(0.52, 0.1, 0.39, '#85a670', { y: 0.8 }));
+    // Blender-sculpted smooth chef torso, rounded face, hair & multi-pleat toque!
+    const sculptedCore = new THREE.Group();
+    body.add(sculptedCore);
+    attachBlenderProp(sculptedCore, 'chef_body.glb');
 
-    // Rounded cute head + warm hair bangs + eyes + rosy cheeks
-    const head = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: '#f8dac0', roughness: 0.82 }));
-    head.scale.set(0.52, 0.46, 0.48);
-    head.position.set(0, 1.08, 0);
-    head.castShadow = true;
-    body.add(head);
-
-    body.add(makeBox(0.055, 0.075, 0.04, '#2c3830', { x: -0.1, y: 1.09, z: 0.22 }));
-    body.add(makeBox(0.055, 0.075, 0.04, '#2c3830', { x: 0.1, y: 1.09, z: 0.22 }));
-    body.add(makeBox(0.075, 0.038, 0.03, '#f0a5a0', { x: -0.16, y: 1.02, z: 0.21 }));
-    body.add(makeBox(0.075, 0.038, 0.03, '#f0a5a0', { x: 0.16, y: 1.02, z: 0.21 }));
-
-    // Fluffy multi-puff chef toque hat!
     const hat = new THREE.Group();
-    hat.position.set(0, 1.27, 0);
-    hat.add(makeCyl(0.24, 0.14, '#ffffff', { y: 0.07 }));
-    for (const [hx, hy, hz, hr] of [[0, 0.25, 0, 0.34], [-0.14, 0.22, 0.06, 0.24], [0.14, 0.22, -0.05, 0.24]] as Array<[number, number, number, number]>) {
-      const puff = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.78 }));
-      puff.scale.setScalar(hr);
-      puff.position.set(hx, hy, hz);
-      puff.castShadow = true;
-      hat.add(puff);
-    }
     body.add(hat);
 
-    const leftArm = makeCyl(0.07, 0.34, '#fffbf4', { x: -0.32, y: 0.58 });
-    const rightArm = makeCyl(0.07, 0.34, '#fffbf4', { x: 0.32, y: 0.58 });
+    const leftArm = makeCyl(0.07, 0.34, '#fffbf4', { x: -0.31, y: 0.58 });
+    const rightArm = makeCyl(0.07, 0.34, '#fffbf4', { x: 0.31, y: 0.58 });
     body.add(leftArm, rightArm);
 
     const holdAnchor = new THREE.Group();
