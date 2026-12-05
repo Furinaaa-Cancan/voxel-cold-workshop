@@ -8,7 +8,7 @@
     "prepare:atlas": "node scripts/prepare-atlas.mjs",
     "dev": "vite",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/simulation/engine.test.ts src/game/orders.test.ts",
+    "test": "node --experimental-strip-types --test src/simulation/engine.test.ts src/game/orders.test.ts src/game/kitchenSim.test.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

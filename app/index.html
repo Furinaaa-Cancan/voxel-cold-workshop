@@ -2,252 +2,100 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f5f1e8" />
-  <meta name="description" content="Voxel Cold Workshop — Interactive 3D voxel fruit milkshake game & 456-fruit simulation workbench." />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#f3ede0" />
+  <meta name="description" content="Voxel Cold Workshop — Overcooked-style 3D voxel fruit milkshake kitchen game with 456 real fruit GLB models." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='12' height='12' fill='%23a9b679'/%3E%3Crect x='17' y='3' width='12' height='12' fill='%23dfbf8e'/%3E%3Crect x='3' y='17' width='12' height='12' fill='%2369885e'/%3E%3Crect x='17' y='17' width='12' height='12' fill='%238bada0'/%3E%3C/svg%3E" />
-  <title>体素冷饮工坊 · Voxel Cold Workshop</title>
+  <title>体素冷饮厨房 · Voxel Cold Workshop</title>
 </head>
 <body>
-  <header class="header">
-    <a class="brand" id="brand" href="#top">
-      <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span>
-        <span id="brand-title">体素冷饮工坊</span>
-        <small id="brand-sub">VOXEL COLD WORKSHOP · 456 FRUITS</small>
-      </span>
-    </a>
+  <!-- Full-Screen 3D Voxel Kitchen Canvas -->
+  <div id="game-root" class="game-root">
+    <div id="canvas-host" class="canvas-host"></div>
+    <div id="world-overlay" class="world-overlay" aria-hidden="true"></div>
+    <div id="float-pops" class="float-pops" aria-hidden="true"></div>
+  </div>
 
-    <div class="mode-switch" role="tablist" aria-label="Game Mode">
-      <button id="mode-shop" class="mode-btn active" type="button" role="tab" aria-selected="true">营业接单</button>
-      <button id="mode-sandbox" class="mode-btn" type="button" role="tab" aria-selected="false">自由工坊</button>
+  <!-- TOP HUD: Overcooked Orders (Left) + Score/Controls (Right) -->
+  <header class="hud-top">
+    <div class="hud-left">
+      <div class="brand-pill">
+        <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <strong id="brand-title">体素冷饮厨房</strong>
+      </div>
+      <div id="orders-bar" class="orders-bar" aria-label="Active Orders"></div>
     </div>
 
-    <div class="header-right">
-      <div id="shop-stats" class="shop-stats">
-        <span><b id="stat-coins">0</b> <small id="lbl-coins">金币</small></span>
-        <span><b id="stat-streak">0</b> <small id="lbl-streak">连胜</small></span>
-        <span><b id="stat-codex">0/75</b> <small id="lbl-codex">图鉴</small></span>
+    <div class="hud-right">
+      <div class="score-strip">
+        <div class="score-cell"><small id="lbl-score">得分</small><b id="val-score">0</b></div>
+        <div class="score-cell"><small id="lbl-combo">连击</small><b id="val-combo">×0</b></div>
+        <div class="score-cell"><small id="lbl-timer">时间</small><b id="val-timer">03:00</b></div>
       </div>
-      <button id="lang-toggle" class="header-link" type="button">EN</button>
-      <a class="header-link" href="https://github.com/Furinaaa-Cancan/voxel-cold-workshop" target="_blank" rel="noreferrer">GITHUB</a>
+
+      <div class="hud-buttons">
+        <button id="mode-btn" class="hud-btn active" type="button">营业狂潮</button>
+        <button id="crates-btn" class="hud-btn" type="button">456 货架</button>
+        <button id="sound-btn" class="hud-btn active" type="button">音效 开</button>
+        <button id="lang-btn" class="hud-btn" type="button">EN</button>
+        <a class="hud-btn" href="https://github.com/Furinaaa-Cancan/voxel-cold-workshop" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
     </div>
   </header>
 
-  <main class="layout">
-    <!-- LEFT RAIL: Minimalist Formula & 456-Fruit Catalog -->
-    <aside class="sidebar" aria-label="Fruit Catalog">
-      <div class="sidebar-top">
-        <div class="tabs" role="tablist">
-          <button id="tab-lab" class="tab active" type="button" role="tab" aria-selected="true">水果图鉴</button>
-          <button id="tab-presets" class="tab" type="button" role="tab" aria-selected="false">精选配方</button>
-          <button id="tab-params" class="tab" type="button" role="tab" aria-selected="false">基底风味</button>
-        </div>
-        <button id="random-mix" class="quiet-action" type="button">
-          <span id="random-mix-label">随机</span>
-        </button>
-      </div>
-
-      <!-- Compact Active Mix Strip -->
-      <div class="mix-strip">
-        <div class="mix-head">
-          <span class="eyebrow" id="basket-title">当前配比</span>
-          <span id="swatch-strip" class="swatch-strip" aria-label="Palette"></span>
-        </div>
-        <div id="basket-list" class="basket-list"></div>
-        <div id="quick-base-row" class="quick-base-row" aria-label="Quick liquid base"></div>
-      </div>
-
-      <!-- Panel 1: 456 Fruit Atlas Browser -->
-      <section id="view-lab" class="panel-scroll">
-        <div class="search-row">
-          <input id="fruit-search" type="search" placeholder="搜索 456 种水果…" autocomplete="off" />
-          <span id="atlas-count" class="micro-count">456</span>
-        </div>
-        <div id="family-pills" class="family-row" role="group"></div>
-        <div id="fruit-grid" class="fruit-list"></div>
-      </section>
-
-      <!-- Panel 2: Curated Presets -->
-      <section id="view-presets" class="panel-scroll" hidden></section>
-
-      <!-- Panel 3: Base, Ice, Blend & Flavor Readout -->
-      <section id="view-params" class="panel-scroll" hidden>
-        <div class="param-block">
-          <span class="eyebrow" id="base-label">LIQUID BASE</span>
-          <div id="base-pills" class="base-list" role="group"></div>
-        </div>
-
-        <div class="param-block">
-          <label class="param-slider">
-            <span class="param-row"><span id="ice-label">冰块</span><strong id="ice-val">25%</strong></span>
-            <input id="ice-slider" type="range" min="0" max="100" step="5" value="25" />
-          </label>
-          <label class="param-slider">
-            <span class="param-row"><span id="blend-label">目标细腻度</span><strong id="blend-val">绵密丝滑</strong></span>
-            <input id="blend-slider" type="range" min="20" max="100" step="5" value="75" />
-          </label>
-        </div>
-
-        <div class="param-block">
-          <span class="eyebrow" id="flavor-title">FLAVOR PROFILE</span>
-          <p id="tasting-note" class="tasting-note"></p>
-          <div id="flavor-bars" class="flavor-bars"></div>
-        </div>
-
-        <div class="param-block">
-          <div class="param-row">
-            <span class="eyebrow" id="shelf-title">SERVING SHELF</span>
-            <span id="shelf-count" class="micro-count">0 / 4</span>
-          </div>
-          <div id="shelf-list" class="shelf-list"></div>
-        </div>
-      </section>
-
-      <div class="sidebar-foot">
-        <span class="little-square"></span>
-        <span id="sidebar-foot-text">PRESS SPACE TO CRAFT · 456 FRUITS</span>
-      </div>
-    </aside>
-
-    <!-- RIGHT WORKSPACE: Seamless Paper 3D Workbench -->
-    <section class="workspace" aria-label="3D Workbench">
-      <div class="workspace-top">
-        <div class="title-block">
-          <div class="recipe-kicker" id="recipe-sub">HASS AVOCADO · WHOLE MILK</div>
-          <h1 id="recipe-title">牛油果奶昔</h1>
-        </div>
-
-        <!-- Shop Mode: Minimal Cafe Paper Order Ticket -->
-        <div id="order-ticket" class="order-ticket">
-          <div class="ticket-head">
-            <span id="order-meta">ORDER #01 · 米娜</span>
-            <button id="skip-order" type="button">换一单</button>
-          </div>
-          <p id="order-prompt" class="ticket-prompt"></p>
-          <div id="order-checks" class="ticket-checks"></div>
-        </div>
-      </div>
-
-      <!-- Served Receipt Panel (Shop Mode Completion) -->
-      <div id="receipt-panel" class="float-panel receipt-panel" hidden>
-        <div class="float-head">
-          <span id="receipt-eyebrow">TASTING RECEIPT</span>
-          <button id="receipt-close" type="button">关闭 ×</button>
-        </div>
-        <div class="receipt-score-row">
-          <span id="receipt-rank" class="receipt-rank">S</span>
-          <div>
-            <div class="receipt-pts"><b id="receipt-total">96</b><span>/ 100</span></div>
-            <div id="receipt-coins" class="receipt-coins">+52 金币</div>
-          </div>
-        </div>
-        <p id="receipt-quote" class="receipt-quote"></p>
-        <div id="receipt-list" class="receipt-list"></div>
-        <div id="receipt-craft" class="receipt-craft"></div>
-        <div id="receipt-unlock" class="receipt-unlock" hidden></div>
-        <div class="receipt-actions">
-          <button id="next-order-btn" class="float-primary" type="button">接下一单</button>
-          <button id="receipt-qr-btn" class="secondary-sm" type="button">3D 配方码</button>
-        </div>
-      </div>
-
-      <!-- QR Share Panel -->
-      <div id="qr-panel" class="float-panel qr-panel" hidden>
-        <div class="float-head">
-          <span id="qr-panel-title">RECIPE QR CODE</span>
-          <button id="qr-close" type="button">返回 ×</button>
-        </div>
-        <p id="qr-panel-note" class="float-note"></p>
-        <div class="qr-row">
-          <input id="share-url-input" type="text" readonly />
-          <button id="copy-url-btn" type="button">复制</button>
-          <button id="save-qr-btn" type="button">保存</button>
-        </div>
-      </div>
-
-      <!-- Full-bleed Seamless 3D Canvas + Slash SVG Overlay -->
-      <div id="stage" class="stage">
-        <div id="loading" class="loading">工作台准备中…</div>
-        <svg id="slash-layer" class="slash-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-      </div>
-      <div id="judge-pop" class="judge-pop" aria-live="polite"></div>
-      <span id="glb-badge" class="glb-loading" hidden>正在加载 3D 水果模型…</span>
-      <span id="drag-hint" class="world-caption">拖动工作台 · 360° 环视</span>
-
-      <!-- Active Hands-On Crafting HUD (replaces passive playback during interactive play) -->
-      <div id="craft-hud" class="craft-hud" hidden>
-        <div class="craft-head">
-          <div class="craft-title-group">
-            <span id="craft-step-num" class="craft-num">01</span>
-            <div>
-              <h3 id="craft-title">按住冲洗水果</h3>
-              <p id="craft-hint">按住下方按钮或空格键，水流到达绿区松手</p>
-            </div>
-          </div>
-          <button id="craft-abort" class="link-btn" type="button">取消</button>
-        </div>
-
-        <div class="gauge-wrap">
-          <div id="gauge-zones" class="gauge-zones"></div>
-          <div id="gauge-fill" class="gauge-fill"></div>
-          <div id="gauge-needle" class="gauge-needle"></div>
-        </div>
-        <div id="gauge-labels" class="gauge-labels"></div>
-
-        <div class="craft-controls">
-          <button id="craft-ice-btn" class="secondary" type="button" hidden>+ 加冰块 (<span id="craft-ice-count">25%</span>)</button>
-          <button id="craft-action-btn" class="primary craft-pad" type="button">
-            <span id="craft-action-label">按住冲洗</span>
-            <kbd>SPACE</kbd>
-          </button>
-        </div>
-      </div>
-
-      <!-- Idle / Playback Bottom Strip -->
-      <div id="idle-bottom" class="work-bottom">
-        <div class="step-copy">
-          <div class="step-name-row">
-            <span id="step-num">01</span>
-            <h3 id="step-name">选好水果，亲手调制</h3>
-            <span id="texture-badge" class="run-state">绵密丝滑</span>
-          </div>
-          <p id="step-note">左侧挑选 1–3 款水果与基底，点击「亲手调制」体验冲洗、划刀切果、控量倒奶与精准搅打。</p>
-          <div id="cultivar-pill" class="ingredients"></div>
-        </div>
-        <div class="actions">
-          <button id="auto-demo-btn" class="link-btn" type="button"><span id="auto-demo-label">自动演示</span></button>
-          <button id="share-btn" class="link-btn" type="button"><span id="share-label">复制链接</span></button>
-          <button id="snapshot-btn" class="link-btn" type="button"><span id="snapshot-label">截图</span></button>
-          <button id="qr-btn" class="secondary" type="button"><span id="qr-label">配方二维码</span></button>
-          <button id="play-btn" class="primary" type="button">
-            <span id="play-label">亲手调制</span>
-            <span id="play-icon" aria-hidden="true">
-              <svg class="icon" viewBox="0 0 16 16"><path d="M5.2 3.3v9.4L12.6 8z" fill="currentColor" stroke="none"/></svg>
-            </span>
-          </button>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="transport">
-      <button id="reset-btn" class="text-button" type="button">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.9 6.6A5.1 5.1 0 1 0 13.1 9.2"/><path d="M13.2 3.2v3.4H9.8"/></svg>
-        <span id="reset-label">重置</span>
-      </button>
-      <div id="step-dots" class="steps" aria-label="Steps"></div>
-      <input id="timeline" type="range" min="0" max="35.9" step="0.01" value="0" aria-label="Timeline" />
-      <span id="clock">00 / 36s</span>
-    </div>
-    <div class="settings">
-      <button id="speed-btn" class="text-button" type="button">1×</button>
-      <button id="motion-btn" class="text-button" type="button"><span id="motion-label">震动</span> <span id="motion-val">开</span></button>
-      <button id="sound-btn" class="text-button" type="button"><span id="sound-label">音效</span> <span id="sound-val">开</span></button>
-      <button id="quality-btn" class="text-button" type="button"><span id="quality-label">画质</span> <span id="quality-val">标准</span></button>
+  <!-- BOTTOM HUD: Facing Action Prompt + Touch/Mouse Arcade Buttons -->
+  <footer class="hud-bottom">
+    <div id="action-hint" class="action-hint">WASD 移动 · 点击任意工位小厨师会自动跑过去操作</div>
+    <div class="arcade-pad">
+      <button id="btn-interact" class="pad-btn primary" type="button"><span id="lbl-interact">拿取 / 放下</span> <kbd>SPACE</kbd></button>
+      <button id="btn-action" class="pad-btn" type="button"><span id="lbl-action">切果 / 搅打</span> <kbd>E</kbd></button>
+      <button id="btn-dash" class="pad-btn" type="button"><span id="lbl-dash">冲刺</span> <kbd>SHIFT</kbd></button>
+      <button id="btn-restart" class="pad-btn subtle" type="button"><span id="lbl-restart">重开</span></button>
     </div>
   </footer>
+
+  <!-- 456-FRUIT CRATE STOCKING & CODEX MODAL -->
+  <div id="crates-modal" class="modal-backdrop" hidden>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <span class="eyebrow" id="modal-eyebrow">456-FRUIT ATLAS · 75 FAMILIES</span>
+          <h2 id="modal-title">配置厨房 4 个水果货架</h2>
+        </div>
+        <div class="modal-head-right">
+          <span id="codex-badge" class="codex-tag">图鉴已解锁 0 / 75</span>
+          <button id="random-crates-btn" class="hud-btn" type="button">随机换货</button>
+          <button id="crates-close" class="hud-btn active" type="button">完成 ×</button>
+        </div>
+      </div>
+
+      <div id="crate-slots" class="crate-slots"></div>
+
+      <div class="atlas-toolbar">
+        <input id="atlas-search" type="search" placeholder="搜索 456 款水果（如 榴莲、草莓、蓝莓、ST-01）…" autocomplete="off" />
+        <div id="atlas-families" class="atlas-families"></div>
+      </div>
+      <div id="atlas-grid" class="atlas-grid"></div>
+    </div>
+  </div>
+
+  <!-- SHIFT COMPLETE RECEIPT MODAL -->
+  <div id="shift-modal" class="modal-backdrop" hidden>
+    <div class="modal-sheet shift-sheet">
+      <span class="eyebrow" id="shift-eyebrow">SHIFT COMPLETE</span>
+      <h2 id="shift-title">本轮营业结束！</h2>
+      <div id="shift-stars" class="shift-stars">★★★</div>
+      <div class="shift-stats">
+        <div><small id="s-lbl-score">总得分</small><b id="s-val-score">0</b></div>
+        <div><small id="s-lbl-cups">出品杯数</small><b id="s-val-cups">0</b></div>
+        <div><small id="s-lbl-codex">图鉴解锁</small><b id="s-val-codex">0/75</b></div>
+      </div>
+      <div class="shift-actions">
+        <button id="shift-retry" class="pad-btn primary" type="button">再来一局</button>
+        <button id="shift-free" class="pad-btn" type="button">去自由厨房</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/src/main.ts"></script>

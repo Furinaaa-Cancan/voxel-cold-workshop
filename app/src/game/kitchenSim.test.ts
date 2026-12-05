@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { AtlasIndex } from '../types.ts';
+import {
+  createKitchenGame,
+  getTile,
+  interactAction,
+  interactPrimary,
+  stepKitchen,
+  triggerDash,
+} from './kitchenSim.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const atlas: AtlasIndex = JSON.parse(
+  fs.readFileSync(path.resolve(here, '../../public/atlas/catalog-index.json'), 'utf8'),
+);
+
+test('full Overcooked kitchen workflow: crate -> sink -> chop -> blender -> cup -> serve', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const crate = getTile(game, 1, 0)!;
+  const sink = getTile(game, 6, 0)!;
+  const chop = getTile(game, 5, 3)!;
+  const dispenser = getTile(game, 8, 0)!;
+  const blender = getTile(game, 0, 2)!;
+  const cups = getTile(game, 5, 7)!;
+  const pass = getTile(game, 7, 7)!;
+
+  // 1. Grab whole strawberry from crate 0
+  interactPrimary(game, atlas, crate);
+  assert.equal(game.chef.holding?.kind, 'whole_fruit');
+
+  // 2. Drop into sink and let it auto-rinse for 1.5s
+  interactPrimary(game, atlas, sink);
+  assert.equal(game.chef.holding, null);
+  for (let i = 0; i < 35; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  assert.equal(sink.item?.kind, 'whole_fruit');
+  assert.equal(sink.item?.rinsed, true);
+
+  // 3. Pick up rinsed fruit and place on chopping board
+  interactPrimary(game, atlas, sink);
+  interactPrimary(game, atlas, chop);
+  assert.equal(chop.item?.kind, 'whole_fruit');
+
+  // 4. Chop 3 times -> turns into chopped_fruit
+  interactAction(game, atlas, chop);
+  interactAction(game, atlas, chop);
+  interactAction(game, atlas, chop);
+  assert.equal(chop.item?.kind, 'chopped_fruit');
+
+  // 5. Pick up chopped fruit and toss into blender #1
+  interactPrimary(game, atlas, chop);
+  interactPrimary(game, atlas, blender);
+  assert.equal(blender.blender?.fruits.length, 1);
+
+  // 6. Grab milk pitcher & pour into blender #1
+  interactPrimary(game, atlas, dispenser);
+  assert.equal(game.chef.holding?.kind, 'base_pitcher');
+  interactPrimary(game, atlas, blender);
+  assert.equal(blender.blender?.base, 'milk');
+
+  // 7. Start blender and let it run autonomously to ~55% (velvety)
+  interactAction(game, atlas, blender);
+  assert.equal(blender.blender?.running, true);
+  for (let i = 0; i < 46; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  assert.ok((blender.blender?.blendProgress ?? 0) >= 45);
+  assert.equal(blender.blender?.overblended, false);
+
+  // 8. Grab empty cup and pour from blender -> filled milkshake cup!
+  interactPrimary(game, atlas, cups);
+  assert.equal(game.chef.holding?.kind, 'cup_empty');
+  interactPrimary(game, atlas, blender);
+  assert.equal(game.chef.holding?.kind, 'cup_filled');
+  assert.equal(blender.blender?.fruits.length, 0);
+
+  // 9. Serve at the pass -> score increases & fruit family unlocked!
+  interactPrimary(game, atlas, pass);
+  assert.equal(game.chef.holding, null);
+  assert.equal(game.servedCount, 1);
+  assert.ok(game.score >= 90);
+  assert.ok(game.unlockedFamilies.includes('strawberry'));
+});
+
+test('chef movement slides cleanly and respects counter collisions + dash', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const startX = game.chef.x;
+  triggerDash(game);
+  stepKitchen(game, atlas, 0.05, { moveX: 1, moveZ: 0, holdingChop: false });
+  assert.ok(game.chef.x > startX);
+
+  // Attempt to walk straight north into top counter row (z = 0)
+  for (let i = 0; i < 80; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: -1, holdingChop: false });
+  }
+  assert.ok(game.chef.z >= 1.25, `Chef walked into wall: z=${game.chef.z}`);
+});
+
+test('blender flags overblended if left running unattended', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const blender = getTile(game, 0, 2)!;
+  blender.blender!.fruits.push({ id: 'AV-01_hass', parts: 1 });
+  blender.blender!.running = true;
+  for (let i = 0; i < 100; i++) {
+    stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  }
+  assert.equal(blender.blender?.overblended, true);
+});
