@@ -1,60 +1,39 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { loadNormalizedFruitModel } from '../catalog/atlas.js';
-import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.js';
+import { loadNormalizedFruitModel } from '../catalog/atlas.ts';
 import {
-  buildBlenderMixConfig,
-  getFacingTile,
   GRID_H,
   GRID_W,
+  buildBlenderMixConfig,
+  getFacingTile,
   type HoldItem,
   type KitchenEvent,
   type KitchenGameState,
-} from '../game/kitchenSim.js';
-import type { AtlasIndex, BaseLiquidId } from '../types.js';
-
-const propLoader = new GLTFLoader();
-const propCache = new Map<string, Promise<THREE.Group | null>>();
-
-function loadBlenderProp(filename: string): Promise<THREE.Group | null> {
-  const existing = propCache.get(filename);
-  if (existing) {
-    return existing.then((g) => (g ? g.clone(true) : null));
-  }
-  const p = new Promise<THREE.Group | null>((resolve) => {
-    propLoader.load(
-      `./models/${filename}`,
-      (gltf) => {
-        const root = gltf.scene;
-        root.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            const isGlass = mats.some((m) => m && m.transparent);
-            mesh.castShadow = !isGlass;
-            mesh.receiveShadow = true;
-          }
-        });
-        resolve(root);
-      },
-      undefined,
-      () => resolve(null),
-    );
-  });
-  propCache.set(filename, p);
-  return p.then((g) => (g ? g.clone(true) : null));
-}
-
-function attachBlenderProp(parent: THREE.Group, filename: string, opts: { x?: number; y?: number; z?: number; rotY?: number; scale?: number } = {}): void {
-  void loadBlenderProp(filename).then((model) => {
-    if (!model) return;
-    model.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
-    if (opts.rotY) model.rotation.y = opts.rotY;
-    if (opts.scale) model.scale.setScalar(opts.scale);
-    parent.add(model);
-  });
-}
+} from '../game/kitchenSim.ts';
+import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.ts';
+import type { AtlasIndex, BaseLiquidId } from '../types.ts';
+import { buildCoolCornerArchitecture } from './voxelArchitecture.ts';
+import {
+  VOXEL_GLASS_MAT,
+  VOXEL_GLOW_MAT,
+  VOXEL_PALETTES as P,
+  VOXEL_SOLID_MAT,
+  VoxelLattice,
+} from './voxelEngine.ts';
+import {
+  buildVoxelBlenderStation,
+  buildVoxelChef,
+  buildVoxelChopStation,
+  buildVoxelCounter,
+  buildVoxelCrateStation,
+  buildVoxelCupStation,
+  buildVoxelDispenserStation,
+  buildVoxelKnife,
+  buildVoxelPassStation,
+  buildVoxelSinkStation,
+  buildVoxelTrashStation,
+  type VoxelChefRig,
+} from './voxelKitchenProps.ts';
+import { buildCoolCornerStreetWorld } from './voxelStreet.ts';
 
 export type LightingMood = 'day' | 'golden';
 
@@ -82,173 +61,43 @@ interface BlenderVisual {
 }
 
 const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
-const CYL_GEO = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
-const SPH_GEO = new THREE.SphereGeometry(0.5, 14, 10);
-const CONE_GEO = new THREE.ConeGeometry(0.5, 1, 14);
 
-function makeBox(
+function makeVoxelCube(
   w: number,
   h: number,
   d: number,
   color: string,
-  opts: {
+  opts?: {
     x?: number;
     y?: number;
     z?: number;
+    roughness?: number;
     transparent?: boolean;
     opacity?: number;
-    roughness?: number;
-    metalness?: number;
-    map?: THREE.Texture | null;
     castShadow?: boolean;
-  } = {},
+    emissive?: string;
+    emissiveIntensity?: number;
+  },
 ): THREE.Mesh {
   const mat = new THREE.MeshStandardMaterial({
     color,
-    map: opts.map ?? null,
-    roughness: opts.roughness ?? 0.78,
-    metalness: opts.metalness ?? 0.03,
-    transparent: opts.transparent ?? false,
-    opacity: opts.opacity ?? 1,
+    roughness: opts?.roughness ?? 0.94,
+    metalness: 0.0,
+    transparent: opts?.transparent ?? false,
+    opacity: opts?.opacity ?? 1,
+    emissive: opts?.emissive ? new THREE.Color(opts.emissive) : undefined,
+    emissiveIntensity: opts?.emissiveIntensity ?? 0,
   });
-  const mesh = new THREE.Mesh(BOX_GEO, mat);
-  mesh.scale.set(w, h, d);
-  mesh.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
-  mesh.castShadow = opts.castShadow ?? !(opts.transparent ?? false);
-  mesh.receiveShadow = true;
-  return mesh;
+  const m = new THREE.Mesh(BOX_GEO, mat);
+  m.scale.set(w, h, d);
+  m.position.set(opts?.x ?? 0, opts?.y ?? 0, opts?.z ?? 0);
+  m.castShadow = opts?.castShadow ?? !opts?.transparent;
+  m.receiveShadow = true;
+  return m;
 }
 
-function makeCyl(
-  r: number,
-  h: number,
-  color: string,
-  opts: {
-    x?: number;
-    y?: number;
-    z?: number;
-    transparent?: boolean;
-    opacity?: number;
-    roughness?: number;
-    metalness?: number;
-  } = {},
-): THREE.Mesh {
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    roughness: opts.roughness ?? 0.65,
-    metalness: opts.metalness ?? 0.06,
-    transparent: opts.transparent ?? false,
-    opacity: opts.opacity ?? 1,
-  });
-  const mesh = new THREE.Mesh(CYL_GEO, mat);
-  mesh.scale.set(r * 2, h, r * 2);
-  mesh.position.set(opts.x ?? 0, opts.y ?? 0, opts.z ?? 0);
-  mesh.castShadow = !(opts.transparent ?? false);
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function gridToWorld(gx: number, gz: number): [number, number] {
+export function gridToWorld(gx: number, gz: number): [number, number] {
   return [gx - GRID_W / 2, gz - GRID_H / 2];
-}
-
-// ==================== PROCEDURAL ARCHITECTURAL TEXTURES (COOL CORNER PALETTE) ====================
-
-function createTerrazzoTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f8f4ec';
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Subtle architectural tile grout lines
-  ctx.strokeStyle = 'rgba(205, 194, 176, 0.42)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, 254, 254);
-
-  // Soft pastel terrazzo mineral chips (blush pink, warm oak, sage, cream stone)
-  const chips = ['#e8cfc1', '#f0c6c2', '#d7e0cb', '#e4d6be', '#cfc7b8'];
-  let s = 42;
-  const rnd = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 0x100000000;
-  };
-  for (let i = 0; i < 85; i++) {
-    ctx.fillStyle = chips[Math.floor(rnd() * chips.length)];
-    const x = rnd() * 244 + 6;
-    const y = rnd() * 244 + 6;
-    const w = 3 + rnd() * 6;
-    const h = 2 + rnd() * 5;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rnd() * Math.PI);
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createFlutedOakTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e6cda9';
-  ctx.fillRect(0, 0, 128, 128);
-  // Warm Japanese/Nordic vertical fluted timber slats
-  for (let x = 0; x < 128; x += 16) {
-    ctx.fillStyle = '#ecd5b5';
-    ctx.fillRect(x + 2, 0, 9, 128);
-    ctx.fillStyle = '#d3b48b';
-    ctx.fillRect(x, 0, 2, 128);
-    ctx.fillStyle = '#dcbf97';
-    ctx.fillRect(x + 11, 0, 5, 128);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createMenuSignTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 160;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fbf7ef';
-  ctx.fillRect(0, 0, 512, 160);
-  ctx.strokeStyle = '#dfcfb8';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 496, 144);
-
-  // Cute blush-pink ice-cream / fruit dot accents
-  ctx.fillStyle = '#f2b8b5';
-  ctx.beginPath();
-  ctx.arc(58, 80, 26, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#89ad72';
-  ctx.beginPath();
-  ctx.arc(76, 56, 11, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#33463a';
-  ctx.font = '700 42px Georgia, serif';
-  ctx.fillText('COOL CORNER', 106, 76);
-
-  ctx.fillStyle = '#8d9685';
-  ctx.font = '600 18px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText('FRESH VOXEL MILKSHAKES · 456 FRUITS', 108, 114);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 export class KitchenScene {
@@ -260,28 +109,17 @@ export class KitchenScene {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private raycaster = new THREE.Raycaster();
-  private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.5);
 
   private ambientLight: THREE.AmbientLight;
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
   private warmLights: THREE.PointLight[] = [];
-  private bulbMats: THREE.MeshStandardMaterial[] = [];
   private sunbeams: THREE.Mesh[] = [];
+  private fullRoofGroup: THREE.Group | null = null;
   private mood: LightingMood = 'day';
 
-  private terrazzoTex: THREE.CanvasTexture;
-  private flutedOakTex: THREE.CanvasTexture;
-  private menuSignTex: THREE.CanvasTexture;
-
-  private chefGroup: THREE.Group;
-  private chefBody: THREE.Group;
-  private chefHat: THREE.Group;
-  private chefLeftArm: THREE.Mesh;
-  private chefRightArm: THREE.Mesh;
-  private chefLeftLeg: THREE.Mesh;
-  private chefRightLeg: THREE.Mesh;
-  private chefHoldAnchor: THREE.Group;
+  private chefRig: VoxelChefRig;
   private lastChefHoldSig = '';
 
   private highlightGroup: THREE.Group;
@@ -306,8 +144,9 @@ export class KitchenScene {
 
   private width = 1;
   private height = 1;
-  private camOrbit = 0;
-  private camZoom = 1;
+  // Classic COOL CORNER front-left 3/4 architectural hero angle!
+  private camOrbit = -0.26;
+  private camZoom = 1.02;
   private shakeIntensity = 0;
   private titleShowcase = false;
 
@@ -316,174 +155,187 @@ export class KitchenScene {
     this.atlas = atlas;
     this.fruitMap = new Map(atlas.fruits.map((f) => [f.id, { flesh: f.flesh, skin: f.skin }]));
 
-    this.terrazzoTex = createTerrazzoTexture();
-    this.flutedOakTex = createFlutedOakTexture();
-    this.menuSignTex = createMenuSignTexture();
-
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: false,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
-    });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Crisp architectural daylight palette (matching the 456 voxel fruits & COOL CORNER voxel-17!)
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
     this.host.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#eaf2f6');
-    this.scene.fog = new THREE.Fog('#eaf2f6', 34, 72);
+    this.scene.background = new THREE.Color('#dceef5');
+    this.scene.fog = new THREE.Fog('#dceef5', 34, 68);
 
-    // Studio RoomEnvironment IBL -> gleaming brass faucets, clear glass carafes, glossy marble!
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.58;
-    pmrem.dispose();
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.2, 140);
 
-    this.camera = new THREE.PerspectiveCamera(26, 1, 0.5, 140);
-
-    // Bright, sunlit architectural Cool Corner lighting rig
-    this.ambientLight = new THREE.AmbientLight('#fffcf5', 0.45);
+    // ---- CRISP WARM DAYLIGHT LIGHTING (NO PLASTIC GLARE, RICH SOFT VOXEL SHADOWS) ----
+    this.ambientLight = new THREE.AmbientLight('#fffaf2', 0.34);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight('#e8f4fc', '#e6d8c3', 0.72);
+    this.hemiLight = new THREE.HemisphereLight('#fffbf3', '#d5e2de', 0.72);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff6e5', 1.32);
-    this.sunLight.position.set(-9, 17, 11);
+    this.sunLight = new THREE.DirectionalLight('#fff8eb', 1.18);
+    this.sunLight.position.set(-11, 21, 13);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.left = -13;
-    this.sunLight.shadow.camera.right = 13;
-    this.sunLight.shadow.camera.top = 13;
-    this.sunLight.shadow.camera.bottom = -13;
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.camera.left = -20;
+    this.sunLight.shadow.camera.right = 20;
+    this.sunLight.shadow.camera.top = 18;
+    this.sunLight.shadow.camera.bottom = -18;
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 64;
+    this.sunLight.shadow.bias = -0.00025;
+    this.sunLight.shadow.normalBias = 0.028;
     this.scene.add(this.sunLight);
 
-    // Subtle cool sky fill from opposite street corner
-    const fill = new THREE.DirectionalLight('#d8ebf8', 0.32);
-    fill.position.set(10, 9, -8);
-    this.scene.add(fill);
+    this.fillLight = new THREE.DirectionalLight('#eef7ff', 0.26);
+    this.fillLight.position.set(12, 10, -9);
+    this.scene.add(this.fillLight);
 
-    this.scene.add(this.particleGroup);
-    this.scene.add(this.dynamicGroup);
+    // ---- BUILD THE COMPLETE FINE-VOXEL COOL CORNER WORLD ----
+    const arch = buildCoolCornerArchitecture(GRID_W, GRID_H);
+    this.scene.add(arch.group);
+    this.fullRoofGroup = arch.fullRoofGroup;
+    this.warmLights.push(...arch.interiorLights);
+    this.sunbeams.push(...arch.sunbeams);
 
-    // Build upgraded cute voxel chef
-    const chefBuilt = this.buildChef();
-    this.chefGroup = chefBuilt.root;
-    this.chefBody = chefBuilt.body;
-    this.chefHat = chefBuilt.hat;
-    this.chefLeftArm = chefBuilt.leftArm;
-    this.chefRightArm = chefBuilt.rightArm;
-    this.chefLeftLeg = chefBuilt.leftLeg;
-    this.chefRightLeg = chefBuilt.rightLeg;
-    this.chefHoldAnchor = chefBuilt.holdAnchor;
-    this.scene.add(this.chefGroup);
+    const street = buildCoolCornerStreetWorld(
+      arch.bounds.minX,
+      arch.bounds.maxX,
+      arch.bounds.minZ,
+      arch.bounds.maxZ,
+    );
+    this.scene.add(street.group);
+    this.warmLights.push(...street.streetLights);
 
-    // Crisp 4-corner architectural targeting bracket (facing tile)
-    this.highlightGroup = this.buildCornerBracket('#e89993');
+    // Subtle matte voxel corner brackets for facing & hover feedback
+    this.highlightGroup = this.createBracketHighlight('#79a87c', 0.88);
     this.highlightGroup.visible = false;
     this.scene.add(this.highlightGroup);
 
-    // Subtle soft sage hover bracket when moving mouse over any 3D station
-    this.hoverGroup = this.buildCornerBracket('#7fa368');
+    this.hoverGroup = this.createBracketHighlight('#e59890', 0.72);
     this.hoverGroup.visible = false;
     this.scene.add(this.hoverGroup);
 
-    // Subtle click-to-move waypoint ring
-    const wpMat = new THREE.MeshBasicMaterial({ color: '#e89993', transparent: true, opacity: 0.55 });
-    this.waypointRing = new THREE.Mesh(CYL_GEO, wpMat);
-    this.waypointRing.scale.set(0.55, 0.02, 0.55);
+    this.waypointRing = makeVoxelCube(0.46, 0.03, 0.46, '#90b992', {
+      transparent: true,
+      opacity: 0.48,
+      castShadow: false,
+    });
     this.waypointRing.visible = false;
     this.scene.add(this.waypointRing);
 
+    // Fine-voxel chef character!
+    this.chefRig = buildVoxelChef();
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: '#38473c',
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    });
+    const shadowPad = new THREE.Mesh(BOX_GEO, shadowMat);
+    shadowPad.scale.set(0.62, 0.012, 0.62);
+    shadowPad.position.set(0, 0.025, 0);
+    this.chefRig.root.add(shadowPad);
+    this.scene.add(this.chefRig.root);
+
+    this.scene.add(this.dynamicGroup);
+    this.scene.add(this.particleGroup);
+
+    this.setMood('day');
     this.resize();
   }
 
-  private buildCornerBracket(color: string): THREE.Group {
+  buildRoom(state: KitchenGameState): void {
+    this.buildStations(state);
+  }
+
+  private createBracketHighlight(color: string, opacity: number): THREE.Group {
     const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
-    const L = 0.24;
-    const T = 0.045;
-    const H = 0.03;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+    const d = 0.49;
+    const arm = 0.24;
+    const thick = 0.045;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const a = new THREE.Mesh(BOX_GEO, mat);
-        a.scale.set(L, H, T);
-        a.position.set(sx * (0.5 - L / 2), 0, sz * 0.5);
-        const b = new THREE.Mesh(BOX_GEO, mat);
-        b.scale.set(T, H, L);
-        b.position.set(sx * 0.5, 0, sz * (0.5 - L / 2));
-        g.add(a, b);
+        const bx = new THREE.Mesh(BOX_GEO, mat);
+        bx.scale.set(arm, 0.03, thick);
+        bx.position.set(sx * (d - arm / 2), 0, sz * d);
+        const bz = new THREE.Mesh(BOX_GEO, mat);
+        bz.scale.set(thick, 0.03, arm);
+        bz.position.set(sx * d, 0, sz * (d - arm / 2));
+        g.add(bx, bz);
       }
     }
     return g;
   }
 
-  buildRoom(state: KitchenGameState): void {
-    // 1. COOL CORNER Street-Corner Architectural Context!
-    this.buildStreetCornerEnvironment();
-
-    // 2. Interior Terrazzo Floor & Kitchen Stations
+  private buildStations(state: KitchenGameState): void {
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     for (const tile of state.tiles) {
-      const [wx, wz] = gridToWorld(tile.x + 0.5, tile.z + 0.5);
-
-      const floorTile = makeBox(0.995, 0.16, 0.995, '#ffffff', {
-        x: wx,
-        y: -0.08,
-        z: wz,
-        map: this.terrazzoTex,
-        roughness: 0.72,
-        castShadow: false,
-      });
-      this.scene.add(floorTile);
-
       if (tile.kind === 'floor') continue;
-
+      const [wx, wz] = gridToWorld(tile.x + 0.5, tile.z + 0.5);
       const station = new THREE.Group();
       station.position.set(wx, 0, wz);
       this.scene.add(station);
 
-      // Exact 3D raycast hitbox (y = 0..1.85) so clicking a tall blender jar,
-      // fruit crate, or dispenser NEVER shifts one tile north!
-      const hitH = tile.kind === 'blender' || tile.kind === 'dispenser' || tile.kind === 'crate' || tile.kind === 'sink' ? 1.85 : 1.25;
-      const hitMesh = new THREE.Mesh(
-        BOX_GEO,
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-      );
+      // Exact 3D station hitbox for zero-offset pointer clicks from any angle!
+      const isTall = tile.kind === 'blender' || tile.kind === 'dispenser' || tile.kind === 'crate' || tile.kind === 'sink';
+      const hitH = isTall ? 1.85 : 1.25;
+      const hitMesh = new THREE.Mesh(BOX_GEO, hitMat);
       hitMesh.scale.set(0.98, hitH, 0.98);
-      hitMesh.position.set(wx, hitH / 2, wz);
+      hitMesh.position.set(wx, hitH * 0.5, wz);
       hitMesh.userData = { gx: tile.x, gz: tile.z };
       this.scene.add(hitMesh);
       this.stationHitboxes.push(hitMesh);
 
       if (tile.kind === 'crate' && tile.crateSlot !== undefined) {
-        this.buildCrate(station, tile.crateSlot);
+        station.add(buildVoxelCrateStation());
+        const anchor = new THREE.Group();
+        anchor.position.set(0, 1.04, 0);
+        station.add(anchor);
+        this.crateAnchors[tile.crateSlot] = anchor;
       } else if (tile.kind === 'sink') {
-        this.buildSink(station);
+        station.add(buildVoxelSinkStation());
+        const stream = makeVoxelCube(0.06, 0.52, 0.06, '#9ce4f7', {
+          y: 1.02,
+          z: -0.04,
+          transparent: true,
+          opacity: 0.78,
+          castShadow: false,
+        });
+        stream.visible = false;
+        station.add(stream);
+        this.sinkWaterStream = stream;
       } else if (tile.kind === 'chop') {
-        this.buildChopStation(station, `${tile.x},${tile.z}`);
+        station.add(buildVoxelChopStation());
+        const knife = new THREE.Group();
+        knife.position.set(0.30, 1.02, 0.02);
+        knife.add(buildVoxelKnife());
+        station.add(knife);
+        this.chopKnives.set(`${tile.x},${tile.z}`, knife);
       } else if (tile.kind === 'dispenser' && tile.baseId) {
-        this.buildDispenser(station, tile.baseId, tile.x === GRID_W - 1 ? -Math.PI / 2 : 0);
+        const base = BASE_LIQUIDS[tile.baseId];
+        station.add(buildVoxelDispenserStation(base.color, tile.baseId === 'ice'));
       } else if (tile.kind === 'blender') {
         this.buildBlender(station, `${tile.x},${tile.z}`);
       } else if (tile.kind === 'cups') {
-        this.buildCupStack(station);
+        station.add(buildVoxelCupStation());
       } else if (tile.kind === 'pass') {
-        this.buildPass(station, tile.x === 7);
+        this.buildPass(station, tile.x === 5);
       } else if (tile.kind === 'trash') {
-        this.buildTrash(station);
+        station.add(buildVoxelTrashStation());
       } else {
-        this.buildDesignerCabinet(station);
+        station.add(buildVoxelCounter(tile.z === 3 ? 'sage' : 'cream'));
       }
 
       if (tile.kind === 'counter' || tile.kind === 'sink' || tile.kind === 'chop') {
         const anchor = new THREE.Group();
-        anchor.position.set(wx, tile.kind === 'sink' ? 0.74 : 0.93, wz);
+        anchor.position.set(wx, tile.kind === 'sink' ? 0.72 : 0.94, wz);
         this.scene.add(anchor);
         this.tileItemAnchors.set(`${tile.x},${tile.z}`, { group: anchor, sig: '' });
       }
@@ -492,279 +344,89 @@ export class KitchenScene {
     this.syncCrates(state.crateFruits);
   }
 
-  private buildStreetCornerEnvironment(): void {
-    const env = new THREE.Group();
-    this.scene.add(env);
-
-    // Wide sunlit limestone sidewalk terrace surrounding the shop
-    const sidewalk = makeBox(28, 0.18, 22, '#ebe5da', { x: 0.5, y: -0.22, z: 1.0, roughness: 0.92, castShadow: false });
-    env.add(sidewalk);
-
-    // Subtle street asphalt along far right & front edge with crisp white crosswalk stripes
-    const roadFront = makeBox(32, 0.12, 5.5, '#d5d8dc', { x: 0.5, y: -0.27, z: 8.6, roughness: 0.95, castShadow: false });
-    env.add(roadFront);
-    const curb = makeBox(28, 0.12, 0.24, '#f4f0e8', { x: 0.5, y: -0.17, z: 5.9, castShadow: false });
-    env.add(curb);
-    for (let i = -3; i <= 3; i++) {
-      env.add(makeBox(1.2, 0.02, 0.42, '#fbf9f4', { x: i * 2.1, y: -0.2, z: 7.4, castShadow: false }));
-    }
-
-    // Shop foundation plinth & thin cream architectural base rim
-    env.add(makeBox(GRID_W + 0.5, 0.14, GRID_H + 0.5, '#f6f1e7', { y: -0.11, castShadow: false }));
-
-    // ---- BLENDER-SCULPTED COOL CORNER CURVED-CORNER PAVILION SHELL ----
-    attachBlenderProp(env, 'cool_corner_shell.glb');
-
-    // COOL CORNER Sign Board mounted cleanly on back plaster wall
-    const backZ = -GRID_H / 2 - 0.16;
-    const signMat = new THREE.MeshStandardMaterial({ map: this.menuSignTex, roughness: 0.55 });
-    const signMesh = new THREE.Mesh(BOX_GEO, signMat);
-    signMesh.scale.set(3.4, 1.02, 0.08);
-    signMesh.position.set(-1.35, 2.02, backZ + 0.17);
-    env.add(signMesh);
-
-    // Soft minimalist neighboring urban street corner massing (gives real Cool Corner neighborhood depth!)
-    env.add(makeBox(8.0, 7.5, 6.0, '#f3efe8', { x: -12.8, y: 3.55, z: -7.2, roughness: 0.92, castShadow: false }));
-    env.add(makeBox(7.2, 6.2, 5.4, '#f6f1e9', { x: 12.6, y: 2.9, z: -8.0, roughness: 0.92, castShadow: false }));
-
-    // ---- HANGING WARM BRASS GLOBE PENDANT LAMPS (over the bar & serving pass) ----
-    const lampPositions: Array<[number, number]> = [
-      [-1.5, -3.2],
-      [1.8, -3.2],
-      [2.2, 3.1],
-    ];
-    for (const [lx, lz] of lampPositions) {
-      env.add(makeCyl(0.02, 0.55, '#c9ae7a', { x: lx, y: 2.55, z: lz }));
-      const bulbMat = new THREE.MeshStandardMaterial({
-        color: '#fff6dc',
-        emissive: new THREE.Color('#ffda96'),
-        emissiveIntensity: 0.35,
-        roughness: 0.25,
-      });
-      this.bulbMats.push(bulbMat);
-      const globe = new THREE.Mesh(SPH_GEO, bulbMat);
-      globe.scale.setScalar(0.28);
-      globe.position.set(lx, 2.22, lz);
-      env.add(globe);
-
-      const pt = new THREE.PointLight('#ffdfaa', 0.35, 7, 1.8);
-      pt.position.set(lx, 2.1, lz);
-      env.add(pt);
-      this.warmLights.push(pt);
-    }
-
-    // ---- SUBTLE DIAGONAL SUNBEAMS ON INTERIOR FLOOR ----
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: '#fff7e0',
-      transparent: true,
-      opacity: 0.16,
-      depthWrite: false,
-    });
-    for (let i = 0; i < 3; i++) {
-      const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.9), beamMat);
-      beam.rotation.x = -Math.PI / 2;
-      beam.rotation.z = -0.25;
-      beam.position.set(1.4 + i * 1.35, 0.015, -1.6 + i * 0.25);
-      env.add(beam);
-      this.sunbeams.push(beam);
-    }
-
-    // Iconic COOL CORNER Rooftop Sculpted Ice-Cream Landmark (Blender GLB!)
-    const rooftopSign = new THREE.Group();
-    rooftopSign.position.set(3.2, 2.95, backZ + 0.55);
-    rooftopSign.rotation.z = -0.14;
-    env.add(rooftopSign);
-    attachBlenderProp(rooftopSign, 'rooftop_icecream.glb', { scale: 1.05 });
-
-    // ---- OUTDOOR COOL CORNER TERRACE: BLENDER-SCULPTED PASTEL UMBRELLAS, TREES & PLANTERS ----
-    this.buildPatioSet(env, 7.6, -1.6);
-    this.buildPatioSet(env, 7.5, 2.4);
-    this.buildPatioSet(env, -7.5, 1.2);
-
-    this.buildStreetTree(env, -7.4, -4.6, 1.15);
-    this.buildStreetTree(env, 7.8, -4.5, 1.05);
-    this.buildStreetTree(env, -7.8, 4.4, 0.92);
-
-    // Cream architectural planter boxes + Blender street furniture (bicycle, A-frame sign, lamps, monstera!)
-    this.buildPlanterBox(env, -2.5, 4.95, 2.4);
-    this.buildPlanterBox(env, 6.45, -3.4, 1.4);
-
-    // Vintage street bicycle parked along the corner glass terrace
-    attachBlenderProp(env, 'vintage_bicycle.glb', { x: -4.8, y: -0.13, z: 5.05, rotY: 0.22, scale: 1.15 });
-    // Wooden sidewalk A-frame chalkboard menu near the outdoor pass
-    attachBlenderProp(env, 'sidewalk_sign.glb', { x: 4.9, y: -0.13, z: 5.0, rotY: -0.38, scale: 1.1 });
-    // Corner street lampposts (with warm glow points for Golden Dusk!)
-    for (const [lx, lz] of [[-6.5, 5.4], [6.8, 5.4]] as Array<[number, number]>) {
-      attachBlenderProp(env, 'street_lamp.glb', { x: lx, y: -0.13, z: lz, scale: 1.0 });
-      const pt = new THREE.PointLight('#ffdca0', 0.25, 9, 1.6);
-      pt.position.set(lx, 3.3, lz);
-      env.add(pt);
-      this.warmLights.push(pt);
-    }
-    // Sculpted ceramic potted monstera plants framing the doorway & cafe corners
-    attachBlenderProp(env, 'potted_monstera.glb', { x: -4.75, y: 0.0, z: -3.25, scale: 1.05 });
-    attachBlenderProp(env, 'potted_monstera.glb', { x: 5.85, y: -0.13, z: 3.9, scale: 1.15 });
-    attachBlenderProp(env, 'potted_monstera.glb', { x: 0.4, y: -0.13, z: 5.0, scale: 0.95 });
-
-    // Soft woven interior floor mat near central chopping island
-    env.add(makeBox(3.4, 0.02, 1.4, '#efe4d4', { x: 0, y: 0.01, z: 1.0, castShadow: false }));
-    env.add(makeBox(3.2, 0.022, 1.2, '#f5ece0', { x: 0, y: 0.012, z: 1.0, castShadow: false }));
-  }
-
-  private buildPatioSet(parent: THREE.Group, x: number, z: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, -0.13, z);
-    parent.add(g);
-    attachBlenderProp(g, 'patio_umbrella_set.glb', { rotY: (x + z) * 0.2 });
-  }
-
-  private buildStreetTree(parent: THREE.Group, x: number, z: number, scale: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, -0.13, z);
-    g.scale.setScalar(scale);
-    parent.add(g);
-    attachBlenderProp(g, 'street_tree.glb', { rotY: x * 0.4 });
-  }
-
-  private buildPlanterBox(parent: THREE.Group, x: number, z: number, width: number): void {
-    const g = new THREE.Group();
-    g.position.set(x, -0.13, z);
-    parent.add(g);
-    g.add(makeBox(width, 0.44, 0.56, '#faf5ec', { y: 0.22 }));
-    const count = Math.max(3, Math.round(width * 2.5));
-    for (let i = 0; i < count; i++) {
-      const ox = -width * 0.38 + (i / (count - 1)) * width * 0.76;
-      const m = new THREE.Mesh(
-        SPH_GEO,
-        new THREE.MeshStandardMaterial({ color: i % 2 ? '#83a86b' : '#9cc082', roughness: 0.85 }),
-      );
-      m.scale.set(0.42, 0.36, 0.42);
-      m.position.set(ox, 0.52 + (i % 2) * 0.08, (i % 3 - 1) * 0.06);
-      m.castShadow = true;
-      g.add(m);
-    }
-  }
-
-  // ==================== BLENDER-CRAFTED DESIGNER CAFE STATIONS ====================
-
-  private buildDesignerCabinet(parent: THREE.Group, _topColor = '#fcf9f3'): void {
-    attachBlenderProp(parent, 'cabinet_counter.glb');
-  }
-
-  private buildCrate(parent: THREE.Group, slot: number): void {
-    attachBlenderProp(parent, 'crate_station.glb');
-    const anchor = new THREE.Group();
-    anchor.position.set(0, 1.05, 0);
-    parent.add(anchor);
-    this.crateAnchors[slot] = anchor;
-  }
-
-  private buildSink(parent: THREE.Group): void {
-    attachBlenderProp(parent, 'sink_station.glb');
-    // Live animated water stream (toggled on whenever fruit rinses!)
-    const stream = makeCyl(0.04, 0.46, '#9de3f5', { y: 1.03, z: -0.1, transparent: true, opacity: 0.78, roughness: 0.1 });
-    stream.visible = false;
-    parent.add(stream);
-    this.sinkWaterStream = stream;
-  }
-
-  private buildChopStation(parent: THREE.Group, key: string): void {
-    attachBlenderProp(parent, 'chop_station.glb');
-    const knife = new THREE.Group();
-    knife.position.set(0.3, 1.02, 0);
-    attachBlenderProp(knife, 'chef_knife.glb');
-    parent.add(knife);
-    this.chopKnives.set(key, knife);
-  }
-
-  private buildDispenser(parent: THREE.Group, baseId: BaseLiquidId, rotY = 0): void {
-    const base = BASE_LIQUIDS[baseId];
-    attachBlenderProp(parent, 'dispenser_station.glb', { rotY });
-    parent.add(makeCyl(0.225, 0.44, base.color, { y: 1.28, roughness: 0.35 }));
-  }
-
   private buildBlender(parent: THREE.Group, key: string): void {
-    attachBlenderProp(parent, 'blender_station.glb');
+    parent.add(buildVoxelBlenderStation());
+
     const root = new THREE.Group();
-    root.position.set(0, 0.9, 0);
+    root.position.set(0, 1.24, 0);
     parent.add(root);
 
+    // Status LED pixel cube on front of motor plinth
     const ledMat = new THREE.MeshStandardMaterial({
       color: '#a3c99b',
       emissive: new THREE.Color('#a3c99b'),
-      emissiveIntensity: 0.5,
-      roughness: 0.3,
+      emissiveIntensity: 0.65,
+      roughness: 0.4,
     });
-    const led = new THREE.Mesh(SPH_GEO, ledMat);
-    led.scale.setScalar(0.065);
-    led.position.set(0.14, 0.18, 0.24);
+    const led = new THREE.Mesh(BOX_GEO, ledMat);
+    led.scale.set(0.065, 0.065, 0.05);
+    led.position.set(0.14, -0.11, 0.25);
     root.add(led);
 
-    // Glass jar assembly (vibrates when blending!)
+    // Vibrating voxel glass pitcher assembly
     const jar = new THREE.Group();
-    jar.position.set(0, 0.29, 0);
+    jar.position.set(0, 0.02, 0);
     root.add(jar);
 
     const blades = new THREE.Group();
     blades.position.set(0, 0.06, 0);
-    blades.add(makeBox(0.32, 0.025, 0.06, '#cfd7da', { metalness: 0.85, roughness: 0.2 }));
-    blades.add(makeBox(0.06, 0.025, 0.32, '#cfd7da', { metalness: 0.85, roughness: 0.2 }));
+    blades.add(makeVoxelCube(0.28, 0.03, 0.055, '#cfd8da', { roughness: 0.55 }));
+    blades.add(makeVoxelCube(0.055, 0.03, 0.28, '#cfd8da', { roughness: 0.55 }));
     jar.add(blades);
 
     const chunks = new THREE.Group();
     const chunkMats: THREE.MeshStandardMaterial[] = [];
     for (let i = 0; i < 6; i++) {
-      const cm = new THREE.MeshStandardMaterial({ color: '#e8a87c', roughness: 0.72 });
+      const cm = new THREE.MeshStandardMaterial({ color: '#e8a87c', roughness: 0.92 });
       chunkMats.push(cm);
       const m = new THREE.Mesh(BOX_GEO, cm);
       m.scale.setScalar(0.11);
       const a = (i / 6) * Math.PI * 2;
-      m.position.set(Math.cos(a) * 0.11, 0.14 + (i % 3) * 0.09, Math.sin(a) * 0.11);
+      m.position.set(Math.cos(a) * 0.11, 0.13 + (i % 3) * 0.09, Math.sin(a) * 0.11);
       chunks.add(m);
     }
     chunks.visible = false;
     jar.add(chunks);
 
-    const liquidMat = new THREE.MeshStandardMaterial({ color: '#f3d9a4', roughness: 0.45 });
-    const liquid = new THREE.Mesh(CYL_GEO, liquidMat);
-    liquid.scale.set(0.38, 0.02, 0.38);
+    const liquidMat = new THREE.MeshStandardMaterial({ color: '#f3d9a4', roughness: 0.88 });
+    const liquid = new THREE.Mesh(BOX_GEO, liquidMat);
+    liquid.scale.set(0.34, 0.02, 0.34);
     liquid.position.set(0, 0.06, 0);
     liquid.visible = false;
     jar.add(liquid);
 
-    const foam = makeCyl(0.19, 0.07, '#fffdf7', { y: 0.42, roughness: 0.85 });
+    const foam = makeVoxelCube(0.35, 0.075, 0.35, '#fffdf7', { y: 0.42, roughness: 0.95 });
     foam.visible = false;
     jar.add(foam);
 
-    jar.add(makeCyl(0.24, 0.58, '#e4f2f4', { y: 0.3, transparent: true, opacity: 0.28, roughness: 0.08 }));
-    jar.add(makeBox(0.06, 0.32, 0.09, '#d6e3e0', { x: 0.26, y: 0.31 }));
+    // Translucent voxel pitcher shell + side handle
+    const GL = new VoxelLattice(0.04);
+    GL.fillCylinder(0, 0.0, 0, 0.23, 0.24, 0.58, ['#e8f5f6'], { hollow: true, wall: 1 });
+    jar.add(GL.buildMesh(VOXEL_GLASS_MAT, { name: 'voxel_blender_jar', castShadow: false }));
 
+    const H = new VoxelLattice(0.036);
+    H.fillBox(0.27, 0.30, 0, 0.06, 0.34, 0.08, P.cream);
+    H.fillBox(0.24, 0.45, 0, 0.08, 0.06, 0.08, P.cream);
+    H.fillBox(0.24, 0.15, 0, 0.08, 0.06, 0.08, P.cream);
+    jar.add(H.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_blender_handle' }));
+
+    // Pop-up voxel blender lid
     const lid = new THREE.Group();
-    lid.position.set(0, 0.62, 0);
-    lid.add(makeCyl(0.25, 0.07, '#4f6859', { y: 0 }));
-    lid.add(makeCyl(0.08, 0.07, '#f2b8b5', { y: 0.06 }));
+    lid.position.set(0, 0.59, 0);
+    const LD = new VoxelLattice(0.038);
+    LD.fillCylinder(0, 0, 0, 0.25, 0.24, 0.075, P.sageDark);
+    LD.fillCylinder(0, 0.075, 0, 0.085, 0.075, 0.065, P.blush, { overwrite: true });
+    lid.add(LD.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_blender_lid' }));
     jar.add(lid);
 
     this.blenderVisuals.set(key, { root, jar, blades, chunks, chunkMats, liquid, liquidMat, foam, lid, ledMat });
   }
 
-  private buildCupStack(parent: THREE.Group): void {
-    attachBlenderProp(parent, 'cabinet_counter.glb');
-    for (let i = 0; i < 3; i++) {
-      parent.add(makeCyl(0.13, 0.32, '#e6f5f7', { x: -0.2 + i * 0.18, y: 1.06, z: -0.05, transparent: true, opacity: 0.52, roughness: 0.12 }));
-      parent.add(makeCyl(0.135, 0.025, '#ffffff', { x: -0.2 + i * 0.18, y: 1.22, z: -0.05 }));
-    }
-    parent.add(makeCyl(0.09, 0.2, '#f2c1be', { x: 0.26, y: 1.0, z: 0.24 }));
-    for (const [dx, col] of [[-0.03, '#f7e5c8'], [0.02, '#e88d8b'], [0.04, '#8db580']] as Array<[number, string]>) {
-      parent.add(makeCyl(0.015, 0.32, col, { x: 0.26 + dx, y: 1.16, z: 0.24 }));
-    }
-  }
-
   private buildPass(parent: THREE.Group, hasBell: boolean): void {
-    attachBlenderProp(parent, 'pass_station.glb');
+    parent.add(buildVoxelPassStation());
     for (let i = 0; i < 4; i++) {
-      const slat = makeBox(0.82, 0.03, 0.14, i % 2 ? '#e9cca2' : '#dfc092', {
-        y: 0.92,
+      const slat = makeVoxelCube(0.76, 0.035, 0.14, i % 2 ? '#e8c796' : '#ddb984', {
+        y: 0.935,
         z: -0.35 + i * 0.24,
       });
       parent.add(slat);
@@ -772,105 +434,61 @@ export class KitchenScene {
     }
     if (hasBell) {
       const bell = new THREE.Group();
-      bell.position.set(-0.36, 0.94, -0.34);
-      bell.add(makeCyl(0.11, 0.04, '#59483b', { y: 0.02 }));
-      const dome = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: '#e6c57a', metalness: 0.72, roughness: 0.22 }));
-      dome.scale.set(0.18, 0.13, 0.18);
-      dome.position.set(0, 0.07, 0);
-      bell.add(dome);
-      bell.add(makeCyl(0.03, 0.04, '#f5de9f', { y: 0.14, metalness: 0.7 }));
+      bell.position.set(-0.34, 0.94, 0.34);
+      const BL = new VoxelLattice(0.025);
+      BL.fillCylinder(0, 0, 0, 0.11, 0.11, 0.03, P.charcoal);
+      BL.fillEllipsoid(0, 0.06, 0, 0.095, 0.065, 0.095, P.brass, 0, undefined, true);
+      BL.fillBox(0, 0.13, 0, 0.04, 0.04, 0.04, P.cream, { overwrite: true });
+      bell.add(BL.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_service_bell' }));
       parent.add(bell);
       this.passBell = bell;
     }
   }
 
-  private buildTrash(parent: THREE.Group): void {
-    parent.add(makeCyl(0.36, 0.74, '#8a958d', { y: 0.37, roughness: 0.55 }));
-    parent.add(makeCyl(0.39, 0.08, '#f5f1e8', { y: 0.76 }));
-    parent.add(makeBox(0.24, 0.05, 0.07, '#c7b89c', { y: 0.83 }));
-  }
-
-  // ==================== CHARMING STYLIZED CHEF ====================
-
-  private buildChef(): {
-    root: THREE.Group;
-    body: THREE.Group;
-    hat: THREE.Group;
-    leftArm: THREE.Mesh;
-    rightArm: THREE.Mesh;
-    leftLeg: THREE.Mesh;
-    rightLeg: THREE.Mesh;
-    holdAnchor: THREE.Group;
-  } {
-    const root = new THREE.Group();
-
-    // Soft grounded contact shadow disc
-    const shadowMat = new THREE.MeshBasicMaterial({ color: '#3b4a3e', transparent: true, opacity: 0.16, depthWrite: false });
-    const shadowDisc = new THREE.Mesh(CYL_GEO, shadowMat);
-    shadowDisc.scale.set(0.74, 0.01, 0.74);
-    shadowDisc.position.set(0, 0.015, 0);
-    root.add(shadowDisc);
-
-    const body = new THREE.Group();
-    root.add(body);
-
-    const leftLeg = makeCyl(0.08, 0.26, '#506458', { x: -0.13, y: 0.14 });
-    const rightLeg = makeCyl(0.08, 0.26, '#506458', { x: 0.13, y: 0.14 });
-    body.add(leftLeg, rightLeg);
-
-    // Blender-sculpted smooth chef torso, rounded face, hair & multi-pleat toque!
-    const sculptedCore = new THREE.Group();
-    body.add(sculptedCore);
-    attachBlenderProp(sculptedCore, 'chef_body.glb');
-
-    const hat = new THREE.Group();
-    body.add(hat);
-
-    const leftArm = makeCyl(0.07, 0.34, '#fffbf4', { x: -0.31, y: 0.58 });
-    const rightArm = makeCyl(0.07, 0.34, '#fffbf4', { x: 0.31, y: 0.58 });
-    body.add(leftArm, rightArm);
-
-    const holdAnchor = new THREE.Group();
-    holdAnchor.position.set(0, 0.74, 0.5);
-    body.add(holdAnchor);
-
-    return { root, body, hat, leftArm, rightArm, leftLeg, rightLeg, holdAnchor };
-  }
-
   setMood(mood: LightingMood): void {
     this.mood = mood;
     if (mood === 'day') {
-      this.scene.background = new THREE.Color('#eef4f6');
-      if (this.scene.fog) this.scene.fog.color.set('#eef4f6');
-      this.ambientLight.color.set('#fffcf5');
-      this.ambientLight.intensity = 0.45;
-      this.hemiLight.color.set('#e8f4fc');
-      this.hemiLight.groundColor.set('#e6d8c3');
+      this.scene.background = new THREE.Color('#dceef5');
+      if (this.scene.fog) this.scene.fog.color.set('#dceef5');
+      this.ambientLight.color.set('#fffaf2');
+      this.ambientLight.intensity = 0.34;
+      this.hemiLight.color.set('#fffbf3');
+      this.hemiLight.groundColor.set('#d5e2de');
       this.hemiLight.intensity = 0.72;
-      this.sunLight.color.set('#fff6e5');
-      this.sunLight.intensity = 1.32;
-      this.warmLights.forEach((l) => (l.intensity = 0.35));
-      this.bulbMats.forEach((m) => (m.emissiveIntensity = 0.35));
+      this.sunLight.color.set('#fff8eb');
+      this.sunLight.intensity = 1.18;
+      this.fillLight.intensity = 0.26;
+      this.warmLights.forEach((l) => (l.intensity = 0.26));
+      VOXEL_GLOW_MAT.emissiveIntensity = 0.26;
       this.sunbeams.forEach((b) => (b.visible = true));
     } else {
-      // Cozy Warm Golden-Hour / Dusk Cafe Mood (Cool Corner Nighttime Reference!)
-      this.scene.background = new THREE.Color('#e6d6c8');
-      if (this.scene.fog) this.scene.fog.color.set('#e6d6c8');
+      // Warm Golden Dusk street-corner atmosphere!
+      this.scene.background = new THREE.Color('#e2d2c6');
+      if (this.scene.fog) this.scene.fog.color.set('#e2d2c6');
       this.ambientLight.color.set('#ffd9b3');
-      this.ambientLight.intensity = 0.34;
-      this.hemiLight.color.set('#b8c6e0');
-      this.hemiLight.groundColor.set('#c49e7c');
-      this.hemiLight.intensity = 0.42;
-      this.sunLight.color.set('#ffbe82');
-      this.sunLight.intensity = 0.95;
-      this.warmLights.forEach((l) => (l.intensity = 2.1));
-      this.bulbMats.forEach((m) => (m.emissiveIntensity = 1.6));
+      this.ambientLight.intensity = 0.28;
+      this.hemiLight.color.set('#c4cfe6');
+      this.hemiLight.groundColor.set('#c49f80');
+      this.hemiLight.intensity = 0.44;
+      this.sunLight.color.set('#ffbb7c');
+      this.sunLight.intensity = 0.92;
+      this.fillLight.intensity = 0.14;
+      this.warmLights.forEach((l) => (l.intensity = 2.0));
+      VOXEL_GLOW_MAT.emissiveIntensity = 1.45;
       this.sunbeams.forEach((b) => (b.visible = false));
     }
   }
 
   getMood(): LightingMood {
     return this.mood;
+  }
+
+  setFullRoof(on: boolean): void {
+    if (this.fullRoofGroup) this.fullRoofGroup.visible = on;
+  }
+
+  getFullRoof(): boolean {
+    return this.fullRoofGroup?.visible ?? false;
   }
 
   syncCrates(crateFruits: [string, string, string, string]): void {
@@ -888,7 +506,7 @@ export class KitchenScene {
     const model = await loadNormalizedFruitModel(fruitId);
     if (!model) {
       const f = this.fruitMap.get(fruitId);
-      parent.add(makeBox(scale * 0.7, scale * 0.7, scale * 0.7, f?.skin[0] ?? '#e68c8c', { y: scale * 0.35 }));
+      parent.add(makeVoxelCube(scale * 0.7, scale * 0.7, scale * 0.7, f?.skin[0] ?? '#e68c8c', { y: scale * 0.35 }));
       return;
     }
     model.scale.setScalar(scale);
@@ -915,10 +533,7 @@ export class KitchenScene {
     if (item.kind === 'whole_fruit') {
       void this.attachFruitGlb(parent, item.fruitId, 0.56);
       if (item.rinsed) {
-        const drop = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: '#9de3f5', roughness: 0.15 }));
-        drop.scale.setScalar(0.12);
-        drop.position.set(0.2, 0.5, 0.16);
-        parent.add(drop);
+        parent.add(makeVoxelCube(0.11, 0.11, 0.11, '#9ce4f7', { x: 0.20, y: 0.48, z: 0.16, roughness: 0.3 }));
       }
       return;
     }
@@ -926,52 +541,47 @@ export class KitchenScene {
     if (item.kind === 'chopped_fruit') {
       const f = this.fruitMap.get(item.fruitId);
       const pal = f?.flesh ?? ['#f0a58b', '#f5c0a8', '#e08970'];
-      parent.add(makeCyl(0.26, 0.06, '#faf5ec', { y: 0.03 }));
+      parent.add(makeVoxelCube(0.46, 0.05, 0.46, '#faf5ec', { y: 0.025 }));
       const coords: Array<[number, number, number]> = [
-        [-0.1, 0.12, -0.07],
-        [0.1, 0.12, -0.06],
-        [-0.08, 0.12, 0.09],
-        [0.1, 0.12, 0.09],
+        [-0.11, 0.11, -0.08],
+        [0.11, 0.11, -0.07],
+        [-0.09, 0.11, 0.10],
+        [0.10, 0.11, 0.10],
         [0, 0.22, 0.01],
       ];
       coords.forEach(([x, y, z], i) => {
-        parent.add(makeBox(0.13, 0.13, 0.13, pal[i % pal.length], { x, y, z, roughness: 0.6 }));
+        parent.add(makeVoxelCube(0.13, 0.13, 0.13, pal[i % pal.length]!, { x, y, z }));
       });
       return;
     }
 
     if (item.kind === 'base_pitcher') {
       const base = BASE_LIQUIDS[item.baseId];
-      parent.add(makeCyl(0.16, 0.42, '#fffcf6', { y: 0.21 }));
-      parent.add(makeCyl(0.17, 0.15, base.color, { y: 0.24 }));
-      parent.add(makeCyl(0.08, 0.09, '#d8bc95', { y: 0.45 }));
+      parent.add(makeVoxelCube(0.28, 0.40, 0.28, '#fffcf6', { y: 0.20 }));
+      parent.add(makeVoxelCube(0.30, 0.15, 0.30, base.color, { y: 0.22 }));
+      parent.add(makeVoxelCube(0.16, 0.08, 0.16, '#d8bc95', { y: 0.44 }));
       return;
     }
 
     if (item.kind === 'cup_empty') {
-      parent.add(makeCyl(0.15, 0.44, '#e6f5f7', { y: 0.22, transparent: true, opacity: 0.48, roughness: 0.1 }));
-      parent.add(makeCyl(0.155, 0.03, '#ffffff', { y: 0.44 }));
+      parent.add(makeVoxelCube(0.26, 0.42, 0.26, '#e6f5f7', { y: 0.21, transparent: true, opacity: 0.52 }));
+      parent.add(makeVoxelCube(0.29, 0.04, 0.29, '#fffcf6', { y: 0.43 }));
       return;
     }
 
     if (item.kind === 'cup_filled') {
       const cols = item.sim.colors;
-      // Layered pastel milkshake glass + frothy dome + striped straw + fruit garnish!
-      parent.add(makeCyl(0.165, 0.46, '#e6f5f7', { y: 0.23, transparent: true, opacity: 0.3, roughness: 0.1 }));
       for (let i = 0; i < 4; i++) {
-        parent.add(makeCyl(0.145, 0.095, cols[i % cols.length], { y: 0.08 + i * 0.095, roughness: 0.5 }));
+        parent.add(makeVoxelCube(0.26, 0.095, 0.26, cols[i % cols.length]!, { y: 0.06 + i * 0.095 }));
       }
-      // Fluffy cream/froth dome
-      const dome = new THREE.Mesh(SPH_GEO, new THREE.MeshStandardMaterial({ color: '#fffdf7', roughness: 0.8 }));
-      dome.scale.set(0.28, 0.14, 0.28);
-      dome.position.set(0, 0.47, 0);
-      parent.add(dome);
-      // Striped pink straw
-      const straw = makeCyl(0.022, 0.28, '#e88b88', { x: 0.06, y: 0.56, z: -0.04 });
+      parent.add(makeVoxelCube(0.30, 0.44, 0.30, '#e6f5f7', { y: 0.22, transparent: true, opacity: 0.28 }));
+      // Frothy voxel cream cap + striped blush straw + fruit cube garnish
+      parent.add(makeVoxelCube(0.28, 0.08, 0.28, '#fffdf7', { y: 0.46 }));
+      parent.add(makeVoxelCube(0.18, 0.06, 0.18, '#fffdf7', { y: 0.52 }));
+      const straw = makeVoxelCube(0.04, 0.28, 0.04, '#e88b88', { x: 0.06, y: 0.58, z: -0.04 });
       straw.rotation.z = -0.18;
       parent.add(straw);
-      // Garnish
-      parent.add(makeBox(0.1, 0.1, 0.1, item.sim.garnishColor, { x: -0.07, y: 0.54, z: 0.06 }));
+      parent.add(makeVoxelCube(0.10, 0.10, 0.10, item.sim.garnishColor, { x: -0.07, y: 0.55, z: 0.06 }));
     }
   }
 
@@ -979,7 +589,7 @@ export class KitchenScene {
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const spd = burstSpeed * (0.4 + Math.random() * 0.85);
-      const mesh = makeBox(0.085, 0.085, 0.085, color, { x: wx, y: wy, z: wz, roughness: 0.55 });
+      const mesh = makeVoxelCube(0.085, 0.085, 0.085, color, { x: wx, y: wy, z: wz });
       this.particleGroup.add(mesh);
       this.particles.push({
         mesh,
@@ -1019,63 +629,63 @@ export class KitchenScene {
   render(state: KitchenGameState, dt: number, nowSec: number): void {
     this.syncCrates(state.crateFruits);
 
-    // 1. Chef locomotion, squash-and-stretch bounce, turn lean!
+    // 1. Voxel Chef locomotion, bouncy toque & holding pose
     const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
     const speedMag = Math.hypot(state.chef.vx, state.chef.vz);
     const moving = speedMag > 0.2;
-    const bob = moving ? Math.abs(Math.sin(state.chef.walkCycle)) * 0.085 : Math.sin(nowSec * 2.6) * 0.014;
-    this.chefGroup.position.set(cx, 0, cz);
-    this.chefBody.position.y = bob;
-    this.chefBody.rotation.y = state.chef.facing;
-    this.chefBody.rotation.x = state.chef.dashTimer > 0 ? 0.22 : moving ? 0.07 : 0;
+    const bob = moving ? Math.abs(Math.sin(state.chef.walkCycle)) * 0.08 : Math.sin(nowSec * 2.6) * 0.012;
+    this.chefRig.root.position.set(cx, 0, cz);
+    this.chefRig.body.position.y = bob;
+    this.chefRig.root.rotation.y = state.chef.facing;
+    this.chefRig.body.rotation.x = state.chef.dashTimer > 0 ? 0.20 : moving ? 0.06 : 0;
 
     const bounce = state.chef.actionBounce;
-    const sy = 1 + Math.sin(bounce * Math.PI) * 0.14;
-    const sxz = 1 - Math.sin(bounce * Math.PI) * 0.07;
-    this.chefBody.scale.set(sxz, sy, sxz);
+    const sy = 1 + Math.sin(bounce * Math.PI) * 0.13;
+    const sxz = 1 - Math.sin(bounce * Math.PI) * 0.06;
+    this.chefRig.body.scale.set(sxz, sy, sxz);
 
-    this.chefHat.rotation.x = moving ? -0.14 + Math.sin(state.chef.walkCycle) * 0.12 : 0;
+    this.chefRig.hat.rotation.x = moving ? -0.10 + Math.sin(state.chef.walkCycle) * 0.10 : 0;
 
-    const swing = moving ? Math.sin(state.chef.walkCycle) * 0.48 : 0;
-    this.chefLeftLeg.rotation.x = swing;
-    this.chefRightLeg.rotation.x = -swing;
-    const holdLift = state.chef.holding ? -1.12 : 0;
-    this.chefLeftArm.rotation.x = state.chef.holding ? holdLift : -swing * 0.72;
-    this.chefRightArm.rotation.x = state.chef.holding ? holdLift : swing * 0.72;
+    const swing = moving ? Math.sin(state.chef.walkCycle) * 0.46 : 0;
+    this.chefRig.leftLeg.rotation.x = swing;
+    this.chefRig.rightLeg.rotation.x = -swing;
+    const holdLift = state.chef.holding ? -1.10 : 0;
+    this.chefRig.leftArm.rotation.x = state.chef.holding ? holdLift : -swing * 0.7;
+    this.chefRig.rightArm.rotation.x = state.chef.holding ? holdLift : swing * 0.7;
 
     const holdSig = this.itemSignature(state.chef.holding);
     if (holdSig !== this.lastChefHoldSig) {
       this.lastChefHoldSig = holdSig;
-      this.populateItemMesh(this.chefHoldAnchor, state.chef.holding);
+      this.populateItemMesh(this.chefRig.holdAnchor, state.chef.holding);
     }
 
     // 2. Facing 4-corner bracket highlight
     const facingTile = getFacingTile(state);
     if (facingTile) {
       const [fx, fz] = gridToWorld(facingTile.x + 0.5, facingTile.z + 0.5);
-      this.highlightGroup.position.set(fx, 0.92 + Math.sin(nowSec * 6) * 0.015, fz);
+      this.highlightGroup.position.set(fx, 0.94 + Math.sin(nowSec * 6) * 0.015, fz);
       this.highlightGroup.visible = true;
     } else {
       this.highlightGroup.visible = false;
     }
 
-    // Click-to-move waypoint ring
+    // Click-to-move waypoint marker
     if (state.chef.path.length > 0) {
-      const dest = state.chef.path[state.chef.path.length - 1];
+      const dest = state.chef.path[state.chef.path.length - 1]!;
       const [wx, wz] = gridToWorld(dest.x, dest.z);
-      this.waypointRing.position.set(wx, 0.02, wz);
-      const pulse = 0.5 + Math.sin(nowSec * 9) * 0.1;
-      this.waypointRing.scale.set(pulse, 0.02, pulse);
+      this.waypointRing.position.set(wx, 0.04, wz);
+      const pulse = 0.46 + Math.sin(nowSec * 9) * 0.08;
+      this.waypointRing.scale.set(pulse, 0.03, pulse);
       this.waypointRing.visible = true;
     } else {
       this.waypointRing.visible = false;
     }
 
-    // 3. Crate gentle hero rotation
+    // 3. Crate fruit gentle showcase spin
     this.crateAnchors.forEach((a, idx) => {
       if (a) {
         a.rotation.y = nowSec * 0.55 + idx * 0.9;
-        a.position.y = 1.03 + Math.sin(nowSec * 2 + idx) * 0.025;
+        a.position.y = 1.04 + Math.sin(nowSec * 2 + idx) * 0.025;
       }
     });
 
@@ -1109,8 +719,8 @@ export class KitchenScene {
       const knife = this.chopKnives.get(key);
       if (knife) {
         const isChopping = state.chef.choppingTileKey === key || (tile.popTimer ?? 0) > 0.25;
-        knife.position.y = isChopping ? 1.08 + Math.abs(Math.sin(nowSec * 24)) * 0.24 : 1.01;
-        knife.position.x = isChopping ? 0.02 : 0.3;
+        knife.position.y = isChopping ? 1.08 + Math.abs(Math.sin(nowSec * 24)) * 0.24 : 1.02;
+        knife.position.x = isChopping ? 0.02 : 0.30;
         knife.rotation.x = isChopping ? Math.sin(nowSec * 24) * 0.35 : 0;
       }
 
@@ -1125,17 +735,17 @@ export class KitchenScene {
           if (b.fruits.length > 0) {
             const mix = simulateMix(this.atlas, buildBlenderMixConfig(b));
             vis.chunkMats.forEach((cm, ci) => {
-              const pal = mix.chunkPalettes[ci % mix.chunkPalettes.length];
-              cm.color.set(pal[ci % pal.length]);
+              const pal = mix.chunkPalettes[ci % mix.chunkPalettes.length]!;
+              cm.color.set(pal[ci % pal.length]!);
             });
-            const fillH = Math.min(0.46, 0.14 + b.fruits.length * 0.09 + (b.base ? 0.1 : 0));
-            vis.liquid.scale.set(0.38, fillH, 0.38);
+            const fillH = Math.min(0.46, 0.14 + b.fruits.length * 0.09 + (b.base ? 0.10 : 0));
+            vis.liquid.scale.set(0.34, fillH, 0.34);
             vis.liquid.position.y = 0.04 + fillH / 2;
-            vis.liquidMat.color.set(b.blendProgress > 15 ? mix.colors[1] : mix.chunkPalettes[0][0]);
+            vis.liquidMat.color.set(b.blendProgress > 15 ? mix.colors[1]! : mix.chunkPalettes[0]![0]!);
             vis.foam.visible = b.blendProgress >= 72;
             vis.foam.position.y = 0.06 + fillH;
           } else if (b.base) {
-            vis.liquid.scale.set(0.38, 0.18, 0.38);
+            vis.liquid.scale.set(0.34, 0.18, 0.34);
             vis.liquid.position.y = 0.13;
             vis.liquidMat.color.set(BASE_LIQUIDS[b.base].color);
             vis.foam.visible = false;
@@ -1143,7 +753,7 @@ export class KitchenScene {
             vis.foam.visible = false;
           }
 
-          vis.lid.position.y = b.running ? 0.61 : 0.72;
+          vis.lid.position.y = b.running ? 0.59 : 0.70;
           if (b.running) {
             const amp = b.blendProgress > 90 ? 0.04 : 0.018;
             vis.jar.position.x = Math.sin(nowSec * 52) * amp;
@@ -1153,7 +763,7 @@ export class KitchenScene {
             vis.liquid.rotation.y = nowSec * 12;
             if (b.blendProgress > 90 && Math.random() < 0.28) {
               const [bx, bz] = gridToWorld(tile.x + 0.5, tile.z + 0.5);
-              this.spawnParticles(bx, 1.65, bz, b.overblended ? '#e06c58' : '#fff8ec', 1, 0.9);
+              this.spawnParticles(bx, 1.95, bz, b.overblended ? '#e06c58' : '#fff8ec', 1, 0.9);
             }
           } else {
             vis.jar.position.x = 0;
@@ -1178,12 +788,12 @@ export class KitchenScene {
     if (this.sinkWaterStream) {
       this.sinkWaterStream.visible = anyRinsing;
       if (anyRinsing) {
-        const s = 0.08 + Math.sin(nowSec * 30) * 0.015;
-        this.sinkWaterStream.scale.set(s, 0.46, s);
+        const s = 0.065 + Math.sin(nowSec * 30) * 0.012;
+        this.sinkWaterStream.scale.set(s, 0.52, s);
       }
     }
 
-    // 5. Render Parabolic Flying Projectiles!
+    // 5. Render Parabolic Flying Projectiles
     const activeProjIds = new Set(state.projectiles.map((p) => p.id));
     for (const [id, mesh] of this.projectileMeshes) {
       if (!activeProjIds.has(id)) {
@@ -1202,11 +812,11 @@ export class KitchenScene {
       const u = Math.min(1, p.elapsed / p.duration);
       const [sx, sz] = gridToWorld(p.startX, p.startZ);
       const [tx, tz] = gridToWorld(p.targetX, p.targetZ);
-      g.position.set(sx + (tx - sx) * u, 0.95 + Math.sin(u * Math.PI) * 1.45, sz + (tz - sz) * u);
+      g.position.set(sx + (tx - sx) * u, 0.98 + Math.sin(u * Math.PI) * 1.48, sz + (tz - sz) * u);
       g.rotation.y = u * Math.PI * 2.5;
     }
 
-    // 6. Render Served Cups gliding down the Serving Pass conveyor + bell bounce!
+    // 6. Render Served Cups gliding down the Serving Pass conveyor + bell bounce
     const activeServedIds = new Set(state.servedCups.map((s) => s.id));
     for (const [id, mesh] of this.servedMeshes) {
       if (!activeServedIds.has(id)) {
@@ -1223,15 +833,14 @@ export class KitchenScene {
         this.servedMeshes.set(sc.id, g);
       }
       const [wx, wz] = gridToWorld(sc.x, sc.z);
-      g.position.set(wx, 0.94, wz + sc.progress * 1.15);
+      g.position.set(wx, 0.96, wz + sc.progress * 1.15);
       const fade = sc.progress > 0.7 ? 1 - (sc.progress - 0.7) / 0.3 : 1;
       g.scale.setScalar(Math.max(0.01, fade));
     }
 
-    // Scroll conveyor slats subtly toward outdoor terrace
     this.passSlats.forEach((slat, i) => {
       const offset = ((nowSec * 0.45 + (i % 4) * 0.25) % 1) - 0.5;
-      slat.position.z = offset * 0.86;
+      slat.position.z = offset * 0.84;
     });
 
     if (this.passBell) {
@@ -1244,9 +853,9 @@ export class KitchenScene {
       }
     }
 
-    // 7. Particles
+    // 7. Voxel Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+      const p = this.particles[i]!;
       p.life += dt;
       if (p.life >= p.maxLife) {
         this.particleGroup.remove(p.mesh);
@@ -1259,11 +868,11 @@ export class KitchenScene {
       p.mesh.position.z += p.vz * dt;
       p.mesh.rotation.x += dt * 7;
       p.mesh.rotation.y += dt * 5;
-      const s = 0.09 * (1 - p.life / p.maxLife);
+      const s = 0.085 * (1 - p.life / p.maxLife);
       p.mesh.scale.setScalar(Math.max(0.005, s));
     }
 
-    // 8. Architectural Isometric Camera + Micro-Shake Juice
+    // 8. Architectural Three-Quarter Street-Corner Camera
     if (this.shakeIntensity > 0.002) {
       this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4);
     } else {
@@ -1272,16 +881,16 @@ export class KitchenScene {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const syShake = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetX = this.titleShowcase ? 0 : cx * 0.22;
-    const targetZ = this.titleShowcase ? 0.2 : cz * 0.16 + 0.15;
-    const baseDist = (this.width / Math.max(1, this.height) < 1.1 ? 23.5 : 19.6) * (this.titleShowcase ? 1.12 : this.camZoom);
-    const az = this.titleShowcase ? Math.sin(nowSec * 0.28) * 0.32 : this.camOrbit;
+    const targetX = this.titleShowcase ? 0.8 : cx * 0.24 + 0.55;
+    const targetZ = this.titleShowcase ? 0.3 : cz * 0.16 + 0.15;
+    const baseDist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.2) * (this.titleShowcase ? 1.18 : this.camZoom);
+    const az = this.titleShowcase ? -0.34 + Math.sin(nowSec * 0.25) * 0.36 : this.camOrbit;
     this.camera.position.set(
-      targetX + Math.sin(az) * baseDist * 0.72 + sx,
-      (this.titleShowcase ? 12.6 : 14.2 * this.camZoom) + syShake,
-      targetZ + Math.cos(az) * baseDist * 0.72,
+      targetX + Math.sin(az) * baseDist * 0.76 + sx,
+      (this.titleShowcase ? 12.2 : 14.4 * this.camZoom) + syShake,
+      targetZ + Math.cos(az) * baseDist * 0.76,
     );
-    this.camera.lookAt(targetX, 0.6, targetZ);
+    this.camera.lookAt(targetX, 0.75, targetZ);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1295,7 +904,7 @@ export class KitchenScene {
       return;
     }
     const [hx, hz] = gridToWorld(tile.x + 0.5, tile.z + 0.5);
-    this.hoverGroup.position.set(hx, 0.94, hz);
+    this.hoverGroup.position.set(hx, 0.96, hz);
     this.hoverGroup.visible = true;
   }
 
@@ -1307,16 +916,14 @@ export class KitchenScene {
     );
     this.raycaster.setFromCamera(ndc, this.camera);
 
-    // 1. First raycast against actual 3D station hitboxes (blenders, crates, dispensers, boards)
     const hits = this.raycaster.intersectObjects(this.stationHitboxes, false);
     if (hits.length > 0) {
-      const ud = hits[0].object.userData as { gx?: number; gz?: number };
+      const ud = hits[0]!.object.userData as { gx?: number; gz?: number };
       if (typeof ud.gx === 'number' && typeof ud.gz === 'number') {
         return { x: ud.gx, z: ud.gz };
       }
     }
 
-    // 2. Fallback to floor plane (y = 0) so clicking walkable floor routes there
     const floorY0 = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(floorY0, hit)) return null;
@@ -1326,7 +933,7 @@ export class KitchenScene {
     return { x: gx, z: gz };
   }
 
-  projectTileTop(tx: number, tz: number, y = 1.85): { x: number; y: number } {
+  projectTileTop(tx: number, tz: number, y = 1.9): { x: number; y: number } {
     const [wx, wz] = gridToWorld(tx + 0.5, tz + 0.5);
     const v = new THREE.Vector3(wx, y, wz);
     v.project(this.camera);
@@ -1337,11 +944,11 @@ export class KitchenScene {
   }
 
   adjustZoom(delta: number): void {
-    this.camZoom = Math.max(0.75, Math.min(1.28, this.camZoom + delta));
+    this.camZoom = Math.max(0.65, Math.min(1.55, this.camZoom + delta));
   }
 
   setOrbit(delta: number): void {
-    this.camOrbit = Math.max(-0.55, Math.min(0.55, delta));
+    this.camOrbit = Math.max(-0.88, Math.min(0.88, delta));
   }
 
   resize(): void {

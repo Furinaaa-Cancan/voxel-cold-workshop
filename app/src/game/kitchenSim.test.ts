@@ -23,12 +23,12 @@ const atlas: AtlasIndex = JSON.parse(
 test('full Overcooked kitchen workflow: crate -> sink -> chop -> blender -> cup -> serve', () => {
   const game = createKitchenGame(atlas, 'free');
   const crate = getTile(game, 1, 0)!;
-  const sink = getTile(game, 6, 0)!;
-  const chop = getTile(game, 5, 3)!;
-  const dispenser = getTile(game, 8, 0)!;
-  const blender = getTile(game, 0, 2)!;
-  const cups = getTile(game, 5, 7)!;
-  const pass = getTile(game, 7, 7)!;
+  const sink = getTile(game, 5, 0)!;
+  const chop = getTile(game, 2, 3)!;
+  const dispenser = getTile(game, 7, 0)!;
+  const blender = getTile(game, 6, 3)!;
+  const cups = getTile(game, 8, 3)!;
+  const pass = getTile(game, 6, 6)!;
 
   // 1. Grab whole strawberry from crate 0
   interactPrimary(game, atlas, crate);
@@ -105,7 +105,7 @@ test('chef movement slides cleanly and respects counter collisions + dash', () =
 
 test('blender flags overblended if left running unattended', () => {
   const game = createKitchenGame(atlas, 'free');
-  const blender = getTile(game, 0, 2)!;
+  const blender = getTile(game, 6, 3)!;
   blender.blender!.fruits.push({ id: 'AV-01_hass', parts: 1 });
   blender.blender!.running = true;
   for (let i = 0; i < 100; i++) {
@@ -116,7 +116,7 @@ test('blender flags overblended if left running unattended', () => {
 
 test('BFS pathfinding routes around central island cleanly to back fruit crates', () => {
   const game = createKitchenGame(atlas, 'free');
-  // Chef starts south of the central island (5.5, 5.2); click crate at (2, 0) on the far north side
+  // Chef starts south of the central split island (5.5, 4.8); click crate at (2, 0) on the far north side
   commandChefToTile(game, 2, 0);
   assert.ok(game.chef.path.length > 0);
   for (let i = 0; i < 120; i++) {
@@ -127,9 +127,9 @@ test('BFS pathfinding routes around central island cleanly to back fruit crates'
 
 test('parabolic throw launches chopped fruit straight into an open blender across the aisle', () => {
   const game = createKitchenGame(atlas, 'free');
-  game.chef.x = 2.5;
-  game.chef.z = 2.5;
-  game.chef.facing = -Math.PI / 2; // facing west toward blender at (0, 2)
+  game.chef.x = 4.5;
+  game.chef.z = 3.5;
+  game.chef.facing = Math.PI / 2; // facing east across the center aisle toward blender at (6, 3)
   game.chef.holding = { kind: 'chopped_fruit', fruitId: 'MG-01_tommy_atkins', rinsed: true };
   const threw = throwHeldItem(game);
   assert.equal(threw, true);
@@ -139,7 +139,7 @@ test('parabolic throw launches chopped fruit straight into an open blender acros
   for (let i = 0; i < 20; i++) {
     stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
   }
-  const blender = getTile(game, 0, 2)!;
+  const blender = getTile(game, 6, 3)!;
   assert.equal(game.projectiles.length, 0);
   assert.equal(blender.blender?.fruits.length, 1);
   assert.equal(blender.blender?.fruits[0].id, 'MG-01_tommy_atkins');
@@ -147,7 +147,7 @@ test('parabolic throw launches chopped fruit straight into an open blender acros
 
 test('blender gives helpful hint on whole fruit and clears cleanly when overblended', () => {
   const game = createKitchenGame(atlas, 'free');
-  const blender = getTile(game, 0, 2)!;
+  const blender = getTile(game, 6, 3)!;
 
   // Trying to put unchopped whole fruit into blender emits CHOP_FIRST hint
   game.chef.holding = { kind: 'whole_fruit', fruitId: 'AV-01_hass', rinsed: false, chopProgress: 0 };
@@ -166,10 +166,10 @@ test('blender gives helpful hint on whole fruit and clears cleanly when overblen
 test('clicking a chopping board with whole fruit places and auto-chops to 100%', () => {
   const game = createKitchenGame(atlas, 'free');
   game.chef.holding = { kind: 'whole_fruit', fruitId: 'ST-01_florida_brilliance', rinsed: false, chopProgress: 0 };
-  commandChefToTile(game, 5, 3);
+  commandChefToTile(game, 2, 3);
   for (let i = 0; i < 120; i++) {
     stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
   }
-  const board = getTile(game, 5, 3)!;
+  const board = getTile(game, 2, 3)!;
   assert.equal(board.item?.kind, 'chopped_fruit');
 });

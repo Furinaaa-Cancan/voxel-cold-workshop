@@ -128,6 +128,7 @@ async function boot(): Promise<void> {
     el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
     el('mode-btn').textContent = mode === 'rush' ? (zh() ? '营业狂潮' : 'Kitchen Rush') : (zh() ? '自由厨房' : 'Free Kitchen');
     el('crates-btn').textContent = zh() ? '456 货架' : '456 Crates';
+    el('roof-btn').textContent = scene.getFullRoof() ? (zh() ? '打开屋顶' : 'Cutaway Roof') : (zh() ? '完整屋顶' : 'Full Roof');
     el('mood-btn').textContent = scene.getMood() === 'day' ? (zh() ? '日景' : 'Daylight') : (zh() ? '暖光黄昏' : 'Golden Dusk');
     el('sound-btn').textContent = zh() ? (soundOn ? '音效 开' : '音效 关') : soundOn ? 'Audio On' : 'Audio Off';
     el('lang-btn').textContent = zh() ? 'EN' : '中文';
@@ -536,6 +537,12 @@ async function boot(): Promise<void> {
   el('mode-btn').addEventListener('click', () => {
     restartGame(mode === 'rush' ? 'free' : 'rush');
     showToast(mode === 'rush' ? (zh() ? '已切换：营业狂潮（3 分钟）' : 'Kitchen Rush (3-min)') : (zh() ? '已切换：自由厨房' : 'Free Kitchen'));
+  });
+
+  el('roof-btn').addEventListener('click', () => {
+    scene.setFullRoof(!scene.getFullRoof());
+    el('roof-btn').classList.toggle('active', scene.getFullRoof());
+    applyLocale();
   });
 
   el('mood-btn').addEventListener('click', () => {

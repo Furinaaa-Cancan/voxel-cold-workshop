@@ -12,6 +12,12 @@ declare module 'three' {
     constructor(x?: number, y?: number, z?: number);
     set(x: number, y: number, z: number): this;
     setScalar(s: number): this;
+    clone(): Vector3;
+    lengthSq(): number;
+    normalize(): this;
+    multiplyScalar(s: number): this;
+    addScaledVector(v: Vector3, s: number): this;
+    crossVectors(a: Vector3, b: Vector3): this;
     project(camera: Camera): this;
   }
   export class Euler {
@@ -37,6 +43,9 @@ declare module 'three' {
     intersectObjects(objects: Object3D[], recursive?: boolean): Intersection[];
   }
   export class Color {
+    r: number;
+    g: number;
+    b: number;
     constructor(value?: string | number | Color);
     set(value: string | number | Color): this;
     clone(): Color;
@@ -55,7 +64,14 @@ declare module 'three' {
   export class CanvasTexture extends Texture {
     constructor(canvas: HTMLCanvasElement);
   }
+  export class Float32BufferAttribute {
+    constructor(array: ArrayLike<number>, itemSize: number);
+  }
   export class BufferGeometry {
+    setAttribute(name: string, attribute: Float32BufferAttribute): this;
+    setIndex(index: number[]): this;
+    computeBoundingBox(): void;
+    computeBoundingSphere(): void;
     dispose(): void;
   }
   export class BoxGeometry extends BufferGeometry {
@@ -141,6 +157,7 @@ declare module 'three' {
       mapSize: { set(w: number, h: number): void };
       camera: { left: number; right: number; top: number; bottom: number; near: number; far: number };
       bias: number;
+      normalBias: number;
     };
   }
   export class AmbientLight extends Light {

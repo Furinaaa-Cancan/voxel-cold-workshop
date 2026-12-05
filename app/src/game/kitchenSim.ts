@@ -160,8 +160,8 @@ export interface KitchenGameState {
   events: KitchenEvent[];
 }
 
-export const GRID_W = 11;
-export const GRID_H = 8;
+export const GRID_W = 12;
+export const GRID_H = 7;
 
 const DEFAULT_CRATES: [string, string, string, string] = [
   'ST-01_florida_brilliance',
@@ -181,6 +181,12 @@ function emptyBlender(): BlenderState {
   };
 }
 
+/**
+ * Redesigned COOL CORNER 12x7 Open Boutique Bar Layout:
+ * - Back Wall (z=0): 4 Fruit Crates (1..4) | Rinse Sink (5) | Counter (6) | 4 Liquid Dispensers (7..10) | Trash (11)
+ * - Center Split Island (z=3): 2 Chopping Boards (2,3) | Counter (4) | OPEN AISLE (5) | 2 Hero Blenders (6,7) | Cups (8)
+ * - Front Open Customer Pass (z=6): Open Corner View (0..3) | Counter (4) | 3-Tile Pass Conveyor (5..7) | Counter (8) | Open Seating (9..11)
+ */
 export function buildKitchenLayout(): KitchenTile[] {
   const tiles: KitchenTile[] = [];
   for (let z = 0; z < GRID_H; z++) {
@@ -195,29 +201,25 @@ export function buildKitchenLayout(): KitchenTile[] {
         else if (x === 2) { kind = 'crate'; crateSlot = 1; }
         else if (x === 3) { kind = 'crate'; crateSlot = 2; }
         else if (x === 4) { kind = 'crate'; crateSlot = 3; }
-        else if (x === 6) { kind = 'sink'; }
-        else if (x === 8) { kind = 'dispenser'; baseId = 'milk'; }
-        else if (x === 9) { kind = 'dispenser'; baseId = 'coconut'; }
+        else if (x === 5) { kind = 'sink'; }
+        else if (x === 7) { kind = 'dispenser'; baseId = 'milk'; }
+        else if (x === 8) { kind = 'dispenser'; baseId = 'coconut'; }
+        else if (x === 9) { kind = 'dispenser'; baseId = 'yogurt'; }
+        else if (x === 10) { kind = 'dispenser'; baseId = 'ice'; }
+        else if (x === 11) { kind = 'trash'; }
         else kind = 'counter';
-      } else if (z === GRID_H - 1) {
+      } else if (z === 3) {
         if (x === 2 || x === 3) kind = 'chop';
-        else if (x === 5) kind = 'cups';
-        else if (x === 7 || x === 8) kind = 'pass';
-        else if (x === 9) kind = 'trash';
-        else kind = 'counter';
-      } else if (x === 0) {
-        if (z === 2 || z === 4) {
+        else if (x === 4) kind = 'counter';
+        else if (x === 6 || x === 7) {
           kind = 'blender';
           blender = emptyBlender();
-        } else {
-          kind = 'counter';
+        } else if (x === 8) {
+          kind = 'cups';
         }
-      } else if (x === GRID_W - 1) {
-        if (z === 3) { kind = 'dispenser'; baseId = 'yogurt'; }
-        else if (z === 4) { kind = 'dispenser'; baseId = 'ice'; }
-        else kind = 'counter';
-      } else if ((x === 4 || x === 5 || x === 6) && z === 3) {
-        kind = x === 5 ? 'chop' : 'counter';
+      } else if (z === GRID_H - 1) {
+        if (x === 4 || x === 8) kind = 'counter';
+        else if (x === 5 || x === 6 || x === 7) kind = 'pass';
       }
 
       tiles.push({ x, z, kind, crateSlot, baseId, item: null, blender, rinseTimer: 0, popTimer: 0 });
@@ -251,7 +253,7 @@ export function createKitchenGame(
     crateFruits: crates,
     chef: {
       x: 5.5,
-      z: 5.2,
+      z: 4.8,
       vx: 0,
       vz: 0,
       facing: Math.PI,
