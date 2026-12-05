@@ -529,10 +529,10 @@ export function buildCoolCornerStreetWorld(
     [-9.1, -3.8, 6.4, 11],
     [13.1, 5.6, 6.6, 29],
     [13.2, -3.9, 6.1, 47],
-    [-15.6, 8.6, 6.2, 63],
+    [-17.4, 1.4, 6.1, 63],
     [2.4, -6.2, 6.5, 83],
-    // Opposite South Pocket Park & West Boulevard trees!
-    [-9.4, 13.6, 6.8, 97],
+    // Opposite South Pocket Park & West Boulevard trees (clear of opening street-corner sightline!)
+    [-9.2, 19.2, 6.4, 97],
     [11.8, 13.8, 6.5, 109],
     [-3.8, 17.8, 6.2, 127],
     [6.6, 17.6, 6.4, 139],
