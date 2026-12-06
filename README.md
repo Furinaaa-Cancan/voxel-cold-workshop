@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <em>A golden-hour 3D voxel street-corner café where unhurried cold-drink craftsmanship becomes a keepsake postcard you can share with the world.</em>
+  <em>A golden-hour 3D voxel street-corner café where unhurried cold-drink craftsmanship is bound automatically into a 4-page keepsake zine you can flip through and share.</em>
 </p>
 
 ---
 
 ## Overview
 
-**COOL Corner (Voxel Cold Workshop)** is an interactive 3D cozy barista & living street-corner stroll experience built with Three.js and TypeScript. Set at 17:45 on a sunlit-to-amber neighborhood corner, you step behind a curved-glass voxel counter stocked with **456 real fruit cultivars across 75 botanical families**—rinse, dice, blend, pour, and step outside to wander a living block bathed in dusk bloom.
+**COOL Corner (Voxel Cold Workshop)** is an interactive 3D cozy barista & living street-corner stroll experience built with Three.js and TypeScript—zero timers, zero fail states, pure unhurried joy. Set at 17:45 on a sunlit-to-amber neighborhood corner, you step behind a curved-glass voxel counter stocked with **456 real fruit cultivars across 75 botanical families**—rinse, slice, blend, pour, and step outside to pet the resident café cat, startle street sparrows, sit on a fountain-side park bench sipping your drink, or slide the sun gently into blue-hour twilight.
 
-Every signature drink you craft can be framed inside the **Creation Postcard Studio**: an archival `900 × 1240` editorial keepsake featuring a live HDR snapshot of your café, a 4-color tasting strip, botanical fruit stamps, a 5-axis flavor radar, your title & signature, and a **scannable QR code & URL** that lets anyone open and replay your exact recipe in 3D.
+Every step of your making process is quietly photographed in 3D and bound inside the **Craft Process Zine Studio**: a 4-page archival booklet (*Cover*, *Botanical Specimens & Flavor Radar*, *Making-Of 35mm Contact Sheet*, and *QR Colophon*) exportable as a single-page or full vertical editorial zine PNG, complete with a **scannable QR code & URL** that lets anyone replay your exact recipe in 3D.
 
 > **Play directly in your browser:** https://furinaaa-cancan.github.io/voxel-cold-workshop/
 
@@ -32,12 +32,12 @@ Every signature drink you craft can be framed inside the **Creation Postcard Stu
 - **Living Street-Corner Neighborhood (`app/src/scene/voxelStreet.ts`, `livingWorld.ts`)** — Walk freely beyond the café door across limestone sidewalks, pink-parasol patios, zebra crosswalks, and a pocket park plaza with a tiered voxel fountain, swaying street trees, strolling neighbors, seated café guests, and solid `WorldCollider` geometry.
 
 ### Cozy Barista Craft & Three Camera Perspectives
-- **Tactile Unhurried Workflow (`app/src/game/kitchenSim.ts`)** — Open `12 × 7` boutique bar with BFS click-to-move, smooth `WASD` steering, parabolic fruit tossing (`Q` / Right-Click) with live 3D trajectory preview, dual blenders, auto-rinse sink, and optional 3-minute **Kitchen Rush** mode inside Settings.
+- **Tactile Unhurried Workflow (`app/src/game/kitchenSim.ts`)** — Zero countdowns, zero pressure: open `12 × 7` boutique bar with universal indoor/outdoor click-to-walk, smooth `WASD` steering & curb-hopping jump physics, parabolic fruit tossing (`Q` / Right-Click) with live 3D trajectory preview, dual blenders, auto-rinse sink, and cozy bench sitting & sipping.
 - **Seamless 3-Mode Free Camera (`V`)** — Switch effortlessly between **360° Isometric Orbit**, **3rd-Person Chase**, and **1st-Person Barista View** (with handheld viewmodel), plus distraction-free **Photo Mode (`P`)**.
 - **456-Fruit 3D Turntable Atlas (`app/src/scene/fruitPreview.ts`)** — Browse all 75 botanical families and 456 cultivars via lightweight WebP thumbnails, spin any fruit in a live studio-lit 3D inspector, and stock any cultivar onto the 4 kitchen crates.
 
-### Shareable Creation Postcard Studio & Living Trophy Shelf
-- **Archival Postcards (`app/src/ui/creationCard.ts`)** — Export `900 × 1240` PNG postcards across 4 curated paper themes (*Archival Cream*, *Botanical Sage*, *Dusk Rose*, *Midnight Espresso*), complete with your custom title, signature, 5-axis flavor radar, and an embedded QR code + lossless URL recipe codec (`app/src/engine/qr.ts`, `app/src/simulation/engine.ts`).
+### Shareable 4-Page Craft Process Zine & Living Trophy Shelf
+- **Automatic Making-Of Booklet (`app/src/ui/craftBooklet.ts`)** — Silently captures candid 3D snapshots as you harvest, rinse, slice, blend, and pour, then binds them into an interactive 4-page archival zine across 4 curated paper stocks (*Archival Cream*, *Botanical Sage*, *Dusk Rose*, *Midnight Espresso*), exportable as single spreads or a full vertical editorial zine PNG with an embedded scannable QR code + lossless URL recipe codec.
 - **Window-Bar Trophy Gallery** — Every drink you serve is saved locally and displayed as a live 3D voxel cup lining the sunlit oak window counter.
 - **Procedural Lo-Fi Soundscape (`app/src/audio/synth.ts`)** — Zero-sample Web Audio foley (water rinse, knife chops, ice clinks, blender harmonics) paired with gentle Rhodes chords that filter softly as you step outdoors.
 

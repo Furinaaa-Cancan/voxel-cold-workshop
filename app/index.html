@@ -31,19 +31,12 @@
         </svg>
         <strong id="brand-title">COOL <em>Corner</em></strong>
       </div>
-      <div id="orders-bar" class="orders-bar" aria-label="Active Orders"></div>
     </div>
 
     <div class="hud-right">
-      <div id="score-strip" class="score-strip" hidden>
-        <div class="score-cell"><small id="lbl-score">得分</small><b id="val-score">0</b></div>
-        <div class="score-cell"><small id="lbl-combo">连击</small><b id="val-combo">×0</b></div>
-        <div class="score-cell"><small id="lbl-timer">时间</small><b id="val-timer">03:00</b></div>
-      </div>
-
       <div class="hud-buttons">
         <button id="crates-btn" class="hud-btn" type="button">图鉴</button>
-        <button id="card-btn" class="hud-btn" type="button">作品卡</button>
+        <button id="card-btn" class="hud-btn" type="button">小册子</button>
         <button id="hud-settings-btn" class="hud-btn" type="button">设置</button>
       </div>
     </div>
@@ -97,10 +90,6 @@
           <span id="set-lbl-lang">语言</span>
           <button id="set-lang-btn" class="hud-btn" type="button">中文</button>
         </div>
-        <div class="settings-row">
-          <span id="set-lbl-mode">模式</span>
-          <button id="set-mode-btn" class="hud-btn" type="button">漫游调饮</button>
-        </div>
         <div class="settings-row in-game-only">
           <span id="set-lbl-cam">视角</span>
           <button id="set-cam-btn" class="hud-btn" type="button">俯视</button>
@@ -127,23 +116,31 @@
     <button id="photo-exit" class="pad-btn" type="button">退出 (P)</button>
   </div>
 
-  <!-- SHAREABLE CREATION POSTCARD STUDIO MODAL -->
+  <!-- CRAFT PROCESS ZINE / BOOKLET STUDIO MODAL -->
   <div id="creation-modal" class="modal-backdrop" hidden>
     <div class="modal-sheet creation-sheet">
       <div class="modal-head">
         <div>
-          <span class="eyebrow" id="card-eyebrow">CREATION POSTCARD · 可转发与扫码复刻</span>
-          <h2 id="card-modal-title">我的街角特调作品卡</h2>
+          <span class="eyebrow" id="card-eyebrow">CRAFT PROCESS ZINE · 4 页手作过程小册子</span>
+          <h2 id="card-modal-title">我的街角手作小册子</h2>
         </div>
         <button id="card-close" class="hud-btn active" type="button">关闭 ×</button>
       </div>
       <div class="creation-body">
         <div class="postcard-stage">
           <canvas id="postcard-canvas" class="postcard-canvas"></canvas>
+          <div class="booklet-pager" role="tablist" aria-label="Booklet Pages">
+            <button id="page-prev" class="pager-arrow" type="button" aria-label="Previous Page">‹</button>
+            <button type="button" class="pager-tab active" data-page="0" id="tab-p0">封面</button>
+            <button type="button" class="pager-tab" data-page="1" id="tab-p1">原料志</button>
+            <button type="button" class="pager-tab" data-page="2" id="tab-p2">制作手账</button>
+            <button type="button" class="pager-tab" data-page="3" id="tab-p3">封底</button>
+            <button id="page-next" class="pager-arrow" type="button" aria-label="Next Page">›</button>
+          </div>
         </div>
         <div class="creation-controls">
           <div class="field-group">
-            <span id="lbl-card-theme">明信片纸色主题</span>
+            <span id="lbl-card-theme">纸张质感</span>
             <div id="card-theme-bar" class="theme-pills" role="group">
               <button type="button" class="theme-pill active" data-theme="cream" title="Archival Cream"><i style="background:#faf5ec"></i></button>
               <button type="button" class="theme-pill" data-theme="sage" title="Botanical Sage"><i style="background:#dce9d7"></i></button>
@@ -152,20 +149,25 @@
             </div>
           </div>
           <label class="field-group">
-            <span id="lbl-card-title">作品命名</span>
-            <input id="card-title-input" type="text" maxlength="28" placeholder="例如：盛夏街角草莓丝绒" />
+            <span id="lbl-card-title">小册子命名</span>
+            <input id="card-title-input" type="text" maxlength="28" placeholder="例如：傍晚五点四十五的草莓丝绒" />
           </label>
           <label class="field-group">
-            <span id="lbl-card-author">创作者署名</span>
+            <span id="lbl-card-author">制作人署名</span>
             <input id="card-author-input" type="text" maxlength="20" placeholder="你的昵称" />
           </label>
+          <label class="field-group">
+            <span id="lbl-card-note">今日手记</span>
+            <input id="card-note-input" type="text" maxlength="54" placeholder="写一句此刻的心情，印进小册子…" />
+          </label>
           <div class="creation-actions">
-            <button id="card-download-btn" class="pad-btn primary" type="button">下载高清明信片 PNG</button>
-            <button id="card-copy-btn" class="pad-btn" type="button">复制作品分享链接</button>
-            <button id="card-reshoot-btn" class="pad-btn subtle" type="button">换角度重拍</button>
+            <button id="card-download-full-btn" class="pad-btn primary" type="button">保存完整小册子 PNG</button>
+            <button id="card-download-btn" class="pad-btn" type="button">仅保存当前页 PNG</button>
+            <button id="card-copy-btn" class="pad-btn" type="button">复制 3D 复刻链接</button>
+            <button id="card-reshoot-btn" class="pad-btn subtle" type="button">换角度重拍封面</button>
           </div>
           <div id="saved-gallery-wrap" class="saved-gallery-wrap" hidden>
-            <span class="eyebrow" id="lbl-saved-gallery">GALLERY · 我的历史作品</span>
+            <span class="eyebrow" id="lbl-saved-gallery">BOOKSHELF · 我的小册子书架</span>
             <div id="saved-gallery-strip" class="saved-gallery-strip"></div>
           </div>
         </div>
@@ -213,24 +215,6 @@
             </div>
           </div>
         </aside>
-      </div>
-    </div>
-  </div>
-
-  <!-- SHIFT COMPLETE RECEIPT MODAL -->
-  <div id="shift-modal" class="modal-backdrop" hidden>
-    <div class="modal-sheet shift-sheet">
-      <span class="eyebrow" id="shift-eyebrow">SHIFT COMPLETE</span>
-      <h2 id="shift-title">本轮营业结束！</h2>
-      <div id="shift-stars" class="shift-stars">★★★</div>
-      <div class="shift-stats">
-        <div><small id="s-lbl-score">总得分</small><b id="s-val-score">0</b></div>
-        <div><small id="s-lbl-cups">出品杯数</small><b id="s-val-cups">0</b></div>
-        <div><small id="s-lbl-codex">图鉴解锁</small><b id="s-val-codex">0/75</b></div>
-      </div>
-      <div class="shift-actions">
-        <button id="shift-retry" class="pad-btn primary" type="button">再来一局</button>
-        <button id="shift-free" class="pad-btn" type="button">去自由厨房</button>
       </div>
     </div>
   </div>

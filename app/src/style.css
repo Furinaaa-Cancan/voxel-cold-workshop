@@ -1247,11 +1247,13 @@ body.photo-mode .fp-crosshair {
 
 .postcard-stage {
   background: #ece5d8;
-  border-radius: 6px;
-  padding: 12px;
+  border-radius: 8px;
+  padding: 14px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   border: 1px solid var(--line);
 }
 
@@ -1261,7 +1263,62 @@ body.photo-mode .fp-crosshair {
   height: auto;
   display: block;
   border-radius: 4px;
-  box-shadow: 0 12px 28px rgba(34, 48, 39, 0.14);
+  box-shadow: 0 14px 32px rgba(34, 48, 39, 0.16);
+}
+
+.booklet-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(252, 249, 243, 0.88);
+  border: 1px solid var(--line);
+}
+
+.pager-tab {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--serif);
+  font-size: 11px;
+  color: var(--muted);
+  transition: background 0.16s, color 0.16s;
+}
+
+.pager-tab:hover {
+  color: var(--ink);
+  background: rgba(46, 66, 54, 0.06);
+}
+
+.pager-tab.active {
+  background: #2b4133;
+  color: #fbf6ec;
+}
+
+.pager-arrow {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--ink);
+  transition: background 0.15s;
+}
+
+.pager-arrow:hover {
+  background: rgba(46, 66, 54, 0.1);
+}
+
+@keyframes zinePulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+
+.hud-btn.pulse-capture {
+  animation: zinePulse 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .creation-controls {

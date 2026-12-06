@@ -1,15 +1,18 @@
 import './style.css';
 
 import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
-import { BASE_LIQUIDS, decodeMixFromParams, simulateMix } from './simulation/engine.js';
+import { decodeMixFromParams, simulateMix } from './simulation/engine.js';
 import {
   buildShareableRecipeUrl,
-  loadSavedCreations,
-  renderCreationPostcard,
-  saveCreationRecord,
-  type PostcardTheme,
-  type SavedCreationRecord,
-} from './ui/creationCard.js';
+  loadSavedBooklets,
+  renderBookletPage,
+  renderFullBookletScroll,
+  saveBookletRecord,
+  type BookletTheme,
+  type CraftStepKind,
+  type ProcessStepPhoto,
+  type SavedBookletRecord,
+} from './ui/craftBooklet.js';
 import {
   blenderTextureKey,
   commandChefToTile,
@@ -64,8 +67,6 @@ async function boot(): Promise<void> {
 
   let locale: Locale = detectLocale();
   const saved = loadProgress();
-  // Default hero mode: Cozy Barista & Street Stroll ('free')!
-  let mode: 'rush' | 'free' = 'free';
   const sharedMix = decodeMixFromParams(window.location.search, atlas);
   let initialCrates: [string, string, string, string] | undefined;
   if (sharedMix) {
@@ -78,7 +79,7 @@ async function boot(): Promise<void> {
     ];
     initialCrates = [0, 1, 2, 3].map((i) => picked[i] ?? fallback[i]!) as [string, string, string, string];
   }
-  let game: KitchenGameState = createKitchenGame(atlas, mode, initialCrates, saved.unlockedFamilies);
+  let game: KitchenGameState = createKitchenGame(atlas, 'free', initialCrates, saved.unlockedFamilies);
   let activeCrateSlot = 0;
   let searchQuery = '';
   let famFilter = 'all';
@@ -87,10 +88,18 @@ async function boot(): Promise<void> {
   let inspector: FruitInspectorViewer | null = null;
   let onTitleScreen = !sharedMix;
   let photoMode = false;
-  let cardTheme: PostcardTheme = 'cream';
-  let savedCreations: SavedCreationRecord[] = loadSavedCreations();
-  let creationCount = Math.max(1, saved.served + 1, savedCreations.length + 1);
-  let activeCardData: { config: MixConfig; sim: SimulationResult; snapshotDataUrl: string } | null = null;
+  let bookletTheme: BookletTheme = 'cream';
+  let activePage: 0 | 1 | 2 | 3 = 0;
+  let savedBooklets: SavedBookletRecord[] = loadSavedBooklets();
+  let issueCount = Math.max(1, saved.served + 1, savedBooklets.length + 1);
+  // Real-time automatic making-of film roll capturing candid 3D frames as you craft!
+  let craftSteps: ProcessStepPhoto[] = [];
+  let activeBooklet: {
+    config: MixConfig;
+    sim: SimulationResult;
+    heroSnapshot: string;
+    steps: ProcessStepPhoto[];
+  } | null = null;
 
   const synth = new WorkbenchSynth();
   let soundOn = true;
@@ -101,7 +110,7 @@ async function boot(): Promise<void> {
   const host = el('canvas-host');
   const scene = new KitchenScene(host, atlas);
   scene.buildRoom(game);
-  scene.syncGalleryCups(savedCreations);
+  scene.syncGalleryCups(savedBooklets);
   scene.setTitleShowcase(onTitleScreen);
   document.body.classList.toggle('on-title', onTitleScreen);
   if (sharedMix) {
@@ -111,7 +120,49 @@ async function boot(): Promise<void> {
   const worldOverlay = el('world-overlay');
   const floatPops = el('float-pops');
   let toastTimer: number | undefined;
-  let shiftModalShown = false;
+
+  function formatClockStamp(): string {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  /** Silently captures a candid 3D snapshot at each real step of your drink-making process! */
+  function recordCraftStep(
+    step: CraftStepKind,
+    labelZh: string,
+    labelEn: string,
+    detailZh: string,
+    detailEn: string,
+    fruitId?: string,
+  ): void {
+    const snap = scene.captureSnapshot();
+    const entry: ProcessStepPhoto = {
+      step,
+      labelZh,
+      labelEn,
+      detailZh,
+      detailEn,
+      timeStr: formatClockStamp(),
+      snapshotUrl: snap,
+      fruitId,
+    };
+    const existingIdx = craftSteps.findIndex((s) => s.step === step);
+    if (existingIdx >= 0) {
+      craftSteps[existingIdx] = entry;
+    } else {
+      craftSteps.push(entry);
+    }
+    updateZineButtonLabel();
+    const btn = el('card-btn');
+    btn.classList.remove('pulse-capture');
+    void (btn as HTMLElement).offsetWidth;
+    btn.classList.add('pulse-capture');
+  }
+
+  function updateZineButtonLabel(): void {
+    const base = zh() ? '小册子' : 'Zine';
+    el('card-btn').textContent = craftSteps.length > 0 ? `${base} · ${craftSteps.length}` : base;
+  }
 
   function zh(): boolean {
     return locale === 'zh';
@@ -176,7 +227,6 @@ async function boot(): Promise<void> {
     el('settings-modal').hidden = true;
     el('crates-modal').hidden = true;
     el('creation-modal').hidden = true;
-    el('shift-modal').hidden = true;
     onTitleScreen = true;
     el('fp-crosshair').hidden = true;
     document.body.classList.add('on-title');
@@ -188,12 +238,8 @@ async function boot(): Promise<void> {
     document.documentElement.lang = zh() ? 'zh-CN' : 'en';
     document.title = zh() ? 'COOL Corner · 体素冷饮工坊' : 'COOL Corner · Voxel Cold Workshop';
     el('brand-title').innerHTML = 'COOL <em>Corner</em>';
-    el('lbl-score').textContent = zh() ? '得分' : 'SCORE';
-    el('lbl-combo').textContent = zh() ? '连击' : 'COMBO';
-    el('lbl-timer').textContent = zh() ? '时间' : 'TIME';
-    el('score-strip').hidden = mode === 'free';
     el('crates-btn').textContent = zh() ? '图鉴' : 'Atlas';
-    el('card-btn').textContent = zh() ? '作品卡' : 'Card';
+    updateZineButtonLabel();
     el('hud-settings-btn').textContent = zh() ? '设置' : 'Settings';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
     el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
@@ -217,8 +263,6 @@ async function boot(): Promise<void> {
     el('set-sound-btn').classList.toggle('active', soundOn);
     el('set-lbl-lang').textContent = zh() ? '语言' : 'Language';
     el('set-lang-btn').textContent = zh() ? '中文' : 'English';
-    el('set-lbl-mode').textContent = zh() ? '模式' : 'Mode';
-    el('set-mode-btn').textContent = mode === 'free' ? (zh() ? '漫游调饮' : 'Cozy Barista') : (zh() ? '限时挑战' : 'Kitchen Rush');
     el('set-lbl-cam').textContent = zh() ? '视角' : 'Camera';
     el('set-cam-btn').textContent = cameraModeLabel(scene.getCameraMode());
     el('set-lbl-roof').textContent = zh() ? '屋顶' : 'Roof';
@@ -230,12 +274,24 @@ async function boot(): Promise<void> {
     el('set-home-btn').textContent = zh() ? '返回首页' : 'Title Screen';
     el('photo-snap').textContent = zh() ? '保存街景 PNG' : 'Save Photo PNG';
     el('photo-exit').textContent = zh() ? '退出 (P)' : 'Exit (P)';
-    el('card-modal-title').textContent = zh() ? '我的街角特调作品卡' : 'My Signature Creation Card';
-    el('lbl-card-title').textContent = zh() ? '作品命名' : 'Creation Title';
-    el('lbl-card-author').textContent = zh() ? '创作者署名' : 'Creator Signature';
-    el('card-download-btn').textContent = zh() ? '下载高清明信片 PNG' : 'Download Postcard PNG';
-    el('card-copy-btn').textContent = zh() ? '复制作品分享链接' : 'Copy Shareable Link';
-    el('card-reshoot-btn').textContent = zh() ? '换角度重拍' : 'Reshoot Angle';
+    el('card-eyebrow').textContent = zh() ? 'CRAFT PROCESS ZINE · 4 页手作过程小册子' : 'CRAFT PROCESS ZINE · 4-PAGE MAKING-OF BOOKLET';
+    el('card-modal-title').textContent = zh() ? '我的街角手作小册子' : 'My Craft Process Booklet';
+    el('tab-p0').textContent = zh() ? '封面' : 'Cover';
+    el('tab-p1').textContent = zh() ? '原料志' : 'Specimens';
+    el('tab-p2').textContent = zh() ? '制作手账' : 'Process';
+    el('tab-p3').textContent = zh() ? '封底' : 'Colophon';
+    el('lbl-card-theme').textContent = zh() ? '纸张质感' : 'Paper Stock';
+    el('lbl-card-title').textContent = zh() ? '小册子命名' : 'Booklet Title';
+    el('lbl-card-author').textContent = zh() ? '制作人署名' : 'Crafted By';
+    el('lbl-card-note').textContent = zh() ? '今日手记' : 'Barista Note';
+    el<HTMLInputElement>('card-note-input').placeholder = zh()
+      ? '写一句此刻的心情，印进小册子…'
+      : 'Write a short moment note for this issue…';
+    el('card-download-full-btn').textContent = zh() ? '保存完整小册子 PNG' : 'Save Full Zine PNG';
+    el('card-download-btn').textContent = zh() ? '仅保存当前页 PNG' : 'Save Current Page PNG';
+    el('card-copy-btn').textContent = zh() ? '复制 3D 复刻链接' : 'Copy 3D Recipe Link';
+    el('card-reshoot-btn').textContent = zh() ? '换角度重拍封面' : 'Reshoot Cover Shot';
+    el('lbl-saved-gallery').textContent = zh() ? 'BOOKSHELF · 我的小册子书架' : 'BOOKSHELF · MY BOUND ZINES';
     el('card-close').textContent = zh() ? '关闭 ×' : 'Close ×';
     el('insp-stock-btn').textContent = zh() ? `上架到货架 0${activeCrateSlot + 1}` : `Stock Crate 0${activeCrateSlot + 1}`;
     el('random-crates-btn').textContent = zh() ? '随机换货' : 'Random 4';
@@ -243,60 +299,10 @@ async function boot(): Promise<void> {
     el<HTMLInputElement>('atlas-search').placeholder = zh()
       ? '搜索 456 款水果…'
       : 'Search 456 fruits…';
-    el('shift-title').textContent = zh() ? '本轮营业结束' : 'Shift Complete';
-    el('s-lbl-score').textContent = zh() ? '总得分' : 'SCORE';
-    el('s-lbl-cups').textContent = zh() ? '出品杯数' : 'CUPS';
-    el('s-lbl-codex').textContent = zh() ? '图鉴解锁' : 'CODEX';
-    el('shift-retry').textContent = zh() ? '再来一局' : 'Play Again';
-    el('shift-free').textContent = zh() ? '自由漫游' : 'Free Roam';
-    renderOrders();
     renderCratesModal();
   }
 
-  function renderOrders(): void {
-    const bar = el('orders-bar');
-    if (game.mode === 'free') {
-      bar.innerHTML = '';
-      return;
-    }
-
-    bar.innerHTML = game.orders
-      .map((ord) => {
-        const pct = Math.max(0, Math.min(100, (ord.timeLeft / ord.maxTime) * 100));
-        const cls = pct < 28 ? 'low' : pct < 55 ? 'mid' : '';
-        const imgs = ord.fruitIds.map((id) => `<img src="${thumbUrl(id)}" alt="${id}" />`).join('');
-        const names = ord.fruitIds.map((id) => fruitShortName(id)).join(' + ');
-        const baseColor = BASE_LIQUIDS[ord.base].color;
-        const baseName = zh() ? BASE_LABEL[ord.base][1] : BASE_LABEL[ord.base][0];
-        const texName = zh() ? TEX_LABEL[ord.texture][1] : TEX_LABEL[ord.texture][0];
-        return `
-        <div class="order-card">
-          <div class="order-fruits">
-            ${imgs}
-            <div class="order-fruit-names">${names}</div>
-          </div>
-          <div class="order-tags">
-            <span class="order-base"><i style="background:${baseColor}"></i>${baseName}</span>
-            <span class="order-tex">${texName}</span>
-          </div>
-          <div class="order-timer"><div class="order-timer-fill ${cls}" style="width:${pct.toFixed(1)}%"></div></div>
-        </div>`;
-      })
-      .join('');
-  }
-
   function renderHudNumbers(): void {
-    el('val-score').textContent = String(game.score);
-    el('val-combo').textContent = `×${game.combo}`;
-    if (game.mode === 'free') {
-      el('val-timer').textContent = '∞';
-    } else {
-      const s = Math.ceil(game.shiftTimeLeft);
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      el('val-timer').textContent = `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-    }
-
     const tile = getFacingTile(game);
     const hold = game.chef.holding;
     let hint = '';
@@ -559,14 +565,14 @@ async function boot(): Promise<void> {
     showToast(zh() ? `已上架「${fruitShortName(fruitId)}」` : `Stocked ${fruitShortName(fruitId)}`);
   }
 
-  function enterGameFromTitle(nextMode: 'rush' | 'free'): void {
+  function enterGameFromTitle(): void {
     unlockAudio();
     synth.playServeChime();
     onTitleScreen = false;
     const overlay = el('title-overlay');
     overlay.classList.add('leaving');
     scene.setTitleShowcase(false);
-    restartGame(nextMode);
+    restartGame();
     window.setTimeout(() => {
       overlay.hidden = true;
       overlay.classList.remove('leaving');
@@ -574,13 +580,10 @@ async function boot(): Promise<void> {
     }, 460);
   }
 
-  function restartGame(nextMode: 'rush' | 'free'): void {
-    mode = nextMode;
-    shiftModalShown = false;
-    el('shift-modal').hidden = true;
-    game = createKitchenGame(atlas, mode, game.crateFruits, game.unlockedFamilies);
+  function restartGame(): void {
+    craftSteps = [];
+    game = createKitchenGame(atlas, 'free', game.crateFruits, game.unlockedFamilies);
     applyLocale();
-    renderOrders();
     renderHudNumbers();
   }
 
@@ -596,8 +599,14 @@ async function boot(): Promise<void> {
       }
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
-        enterGameFromTitle(mode);
+        enterGameFromTitle();
       }
+      return;
+    }
+    if (!el('creation-modal').hidden) {
+      if (e.code === 'Escape') el('creation-modal').hidden = true;
+      else if (e.code === 'ArrowLeft') setBookletPage(((activePage + 3) % 4) as 0 | 1 | 2 | 3);
+      else if (e.code === 'ArrowRight') setBookletPage(((activePage + 1) % 4) as 0 | 1 | 2 | 3);
       return;
     }
     if (!el('settings-modal').hidden) {
@@ -691,7 +700,6 @@ async function boot(): Promise<void> {
     if (
       !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
-      !el('shift-modal').hidden ||
       !el('creation-modal').hidden ||
       onTitleScreen
     ) {
@@ -771,15 +779,24 @@ async function boot(): Promise<void> {
     el('photo-bar').hidden = !photoMode;
   }
 
-  function renderSavedGalleryStrip(): void {
+  function setBookletPage(page: 0 | 1 | 2 | 3): void {
+    activePage = page;
+    document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.page) === activePage);
+    });
+    synth.playUiTick();
+    void refreshBookletCanvas();
+  }
+
+  function renderSavedBookletShelf(): void {
     const wrap = el('saved-gallery-wrap');
     const strip = el('saved-gallery-strip');
-    if (savedCreations.length === 0) {
+    if (savedBooklets.length === 0) {
       wrap.hidden = true;
       return;
     }
     wrap.hidden = false;
-    strip.innerHTML = savedCreations
+    strip.innerHTML = savedBooklets
       .slice(0, 8)
       .map(
         (rec, idx) => `
@@ -792,41 +809,53 @@ async function boot(): Promise<void> {
       .join('');
     strip.querySelectorAll<HTMLButtonElement>('.gallery-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const rec = savedCreations[Number(btn.dataset.idx)];
+        const rec = savedBooklets[Number(btn.dataset.idx)];
         if (!rec) return;
         const sim = simulateMix(atlas, rec.config);
-        activeCardData = {
+        activeBooklet = {
           config: rec.config,
           sim,
-          snapshotDataUrl: activeCardData?.snapshotDataUrl ?? scene.captureSnapshot(),
+          heroSnapshot: activeBooklet?.heroSnapshot ?? scene.captureSnapshot(),
+          steps: activeBooklet?.steps ?? craftSteps,
         };
-        creationCount = rec.no;
+        issueCount = rec.no;
         el<HTMLInputElement>('card-title-input').value = rec.title;
         if (rec.author) el<HTMLInputElement>('card-author-input').value = rec.author;
-        void refreshPostcardCanvas();
+        if (rec.note) el<HTMLInputElement>('card-note-input').value = rec.note;
+        void refreshBookletCanvas();
       });
     });
   }
 
-  async function refreshPostcardCanvas(): Promise<void> {
-    if (!activeCardData) return;
-    const canvas = el<HTMLCanvasElement>('postcard-canvas');
-    const titleVal = el<HTMLInputElement>('card-title-input').value;
-    const authorVal = el<HTMLInputElement>('card-author-input').value;
-    await renderCreationPostcard(canvas, {
+  function currentBookletOptions() {
+    if (!activeBooklet) return null;
+    return {
       atlas,
-      config: activeCardData.config,
-      sim: activeCardData.sim,
+      config: activeBooklet.config,
+      sim: activeBooklet.sim,
       locale,
-      snapshotDataUrl: activeCardData.snapshotDataUrl,
-      customTitle: titleVal,
-      author: authorVal,
-      creationNo: creationCount,
-      theme: cardTheme,
-    });
+      heroSnapshot: activeBooklet.heroSnapshot,
+      steps: activeBooklet.steps,
+      customTitle: el<HTMLInputElement>('card-title-input').value,
+      author: el<HTMLInputElement>('card-author-input').value,
+      note: el<HTMLInputElement>('card-note-input').value,
+      issueNo: issueCount,
+      theme: bookletTheme,
+    };
   }
 
-  async function openCreationStudio(explicitConfig?: MixConfig, explicitSim?: SimulationResult): Promise<void> {
+  async function refreshBookletCanvas(): Promise<void> {
+    const opts = currentBookletOptions();
+    if (!opts) return;
+    const canvas = el<HTMLCanvasElement>('postcard-canvas');
+    await renderBookletPage(canvas, opts, activePage);
+  }
+
+  async function openBookletStudio(
+    explicitConfig?: MixConfig,
+    explicitSim?: SimulationResult,
+    initialPage: 0 | 1 | 2 | 3 = 0,
+  ): Promise<void> {
     let config = explicitConfig;
     let sim = explicitSim;
     if (!config || !sim) {
@@ -849,31 +878,44 @@ async function boot(): Promise<void> {
         sim = simulateMix(atlas, config);
       }
     }
-    const snapshotDataUrl = scene.captureSnapshot();
-    activeCardData = { config, sim, snapshotDataUrl };
+    const heroSnapshot = scene.captureSnapshot();
+    activeBooklet = { config, sim, heroSnapshot, steps: [...craftSteps] };
+    activePage = initialPage;
+    document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.page) === activePage);
+    });
     el<HTMLInputElement>('card-title-input').value = zh() ? sim.titleZh : sim.titleEn;
     el('creation-modal').hidden = false;
-    renderSavedGalleryStrip();
-    await refreshPostcardCanvas();
+    renderSavedBookletShelf();
+    await refreshBookletCanvas();
   }
 
   el('card-theme-bar').querySelectorAll<HTMLButtonElement>('.theme-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
-      cardTheme = (btn.dataset.theme as PostcardTheme) ?? 'cream';
+      bookletTheme = (btn.dataset.theme as BookletTheme) ?? 'cream';
       el('card-theme-bar')
         .querySelectorAll('.theme-pill')
         .forEach((b) => b.classList.toggle('active', b === btn));
-      void refreshPostcardCanvas();
+      synth.playUiTick();
+      void refreshBookletCanvas();
     });
   });
 
+  document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setBookletPage((Number(btn.dataset.page) as 0 | 1 | 2 | 3) ?? 0));
+  });
+  el('page-prev').addEventListener('click', () => setBookletPage(((activePage + 3) % 4) as 0 | 1 | 2 | 3));
+  el('page-next').addEventListener('click', () => setBookletPage(((activePage + 1) % 4) as 0 | 1 | 2 | 3));
+
   el('card-btn').addEventListener('click', () => {
     unlockAudio();
-    void openCreationStudio();
+    synth.playUiTick();
+    void openBookletStudio();
   });
 
   el('hud-settings-btn').addEventListener('click', () => {
     unlockAudio();
+    synth.playUiTick();
     el('settings-modal').hidden = false;
   });
 
@@ -899,38 +941,53 @@ async function boot(): Promise<void> {
   });
 
   el('card-close').addEventListener('click', () => {
+    synth.playUiTick();
     el('creation-modal').hidden = true;
   });
   el('card-reshoot-btn').addEventListener('click', () => {
     el('creation-modal').hidden = true;
-    showToast(zh() ? '调好镜头后点击「作品卡」即可重拍' : 'Frame your shot and click Card to reshoot');
+    showToast(zh() ? '调好镜头后点击「小册子」即可重拍封面' : 'Frame your shot and click Zine to reshoot cover');
   });
   el<HTMLInputElement>('card-title-input').addEventListener('input', () => {
-    void refreshPostcardCanvas();
+    void refreshBookletCanvas();
   });
   el<HTMLInputElement>('card-author-input').addEventListener('input', () => {
-    void refreshPostcardCanvas();
+    void refreshBookletCanvas();
+  });
+  el<HTMLInputElement>('card-note-input').addEventListener('input', () => {
+    void refreshBookletCanvas();
+  });
+  el('card-download-full-btn').addEventListener('click', async () => {
+    const opts = currentBookletOptions();
+    if (!opts) return;
+    synth.playServeChime();
+    const fullCanvas = await renderFullBookletScroll(opts);
+    const a = document.createElement('a');
+    a.href = fullCanvas.toDataURL('image/png');
+    a.download = `cool-corner-zine-${String(issueCount).padStart(3, '0')}.png`;
+    a.click();
+    showToast(zh() ? '完整 4 页手作小册子已保存！' : 'Full 4-page Craft Zine PNG saved!');
   });
   el('card-download-btn').addEventListener('click', () => {
     const canvas = el<HTMLCanvasElement>('postcard-canvas');
     const a = document.createElement('a');
     a.href = canvas.toDataURL('image/png');
-    a.download = `cool-corner-creation-${String(creationCount).padStart(3, '0')}.png`;
+    a.download = `cool-corner-zine-${String(issueCount).padStart(3, '0')}-p${activePage + 1}.png`;
     a.click();
-    showToast(zh() ? '作品明信片已下载！' : 'Postcard PNG downloaded!');
+    showToast(zh() ? `第 ${activePage + 1} 页已保存！` : `Saved Zine page ${activePage + 1}!`);
   });
   el('card-copy-btn').addEventListener('click', async () => {
-    if (!activeCardData) return;
-    const url = buildShareableRecipeUrl(activeCardData.config, atlas, locale);
+    if (!activeBooklet) return;
+    const url = buildShareableRecipeUrl(activeBooklet.config, atlas, locale);
     try {
       await navigator.clipboard.writeText(url);
-      showToast(zh() ? '分享链接已复制，发给朋友即可复刻！' : 'Shareable recipe link copied!');
+      showToast(zh() ? '复刻链接已复制，发给朋友即可打开 3D 同款！' : 'Shareable 3D recipe link copied!');
     } catch {
       showToast(url);
     }
   });
 
-  el('start-enter').addEventListener('click', () => enterGameFromTitle(mode));
+  el('start-enter').addEventListener('click', () => enterGameFromTitle());
   el('start-settings').addEventListener('click', () => {
     unlockAudio();
     synth.playUiTick();
@@ -968,15 +1025,6 @@ async function boot(): Promise<void> {
     } catch {}
     applyLocale();
   });
-  el('set-mode-btn').addEventListener('click', () => {
-    const next = mode === 'free' ? 'rush' : 'free';
-    if (onTitleScreen) {
-      mode = next;
-      applyLocale();
-    } else {
-      restartGame(next);
-    }
-  });
   el('set-cam-btn').addEventListener('click', () => {
     unlockAudio();
     cycleCameraMode();
@@ -991,7 +1039,7 @@ async function boot(): Promise<void> {
   });
   el('set-restart-btn').addEventListener('click', () => {
     el('settings-modal').hidden = true;
-    restartGame(mode);
+    restartGame();
   });
   el('set-home-btn').addEventListener('click', () => {
     returnToTitle();
@@ -1026,17 +1074,15 @@ async function boot(): Promise<void> {
     renderCratesModal();
   });
 
-  el('shift-retry').addEventListener('click', () => restartGame('rush'));
-  el('shift-free').addEventListener('click', () => restartGame('free'));
   window.addEventListener('resize', () => scene.resize());
 
   applyLocale();
 
-  // If opened from a friend's shared creation link, preview their postcard right away!
+  // If opened from a friend's shared zine link, unfold their booklet right away!
   if (sharedMix) {
     const sharedSim = simulateMix(atlas, sharedMix);
     window.setTimeout(() => {
-      void openCreationStudio(sharedMix, sharedSim);
+      void openBookletStudio(sharedMix, sharedSim, 0);
     }, 450);
   }
 
@@ -1054,9 +1100,8 @@ async function boot(): Promise<void> {
       onTitleScreen ||
       !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
-      !el('shift-modal').hidden ||
       !el('creation-modal').hidden;
-    if (!modalOpen && !game.shiftOver) {
+    if (!modalOpen) {
       let forwardInput = 0;
       let rightInput = 0;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
@@ -1086,8 +1131,14 @@ async function boot(): Promise<void> {
       const evs = game.events.splice(0, game.events.length);
       scene.consumeEvents(evs);
       for (const ev of evs) {
-        if (ev.type === 'pickup' || ev.type === 'throw') synth.playPickup();
-        else if (ev.type === 'place' || ev.type === 'land') synth.playPlace();
+        if (ev.type === 'pickup' || ev.type === 'throw') {
+          synth.playPickup();
+          if (ev.type === 'pickup' && game.chef.holding?.kind === 'whole_fruit') {
+            const fid = game.chef.holding.fruitId;
+            const fn = fruitShortName(fid);
+            recordCraftStep('harvest', '选果', 'Harvest', `从木箱挑出新鲜的「${fn}」`, `Hand-picked fresh ${fn} from the crate`, fid);
+          }
+        } else if (ev.type === 'place' || ev.type === 'land') synth.playPlace();
         else if (ev.type === 'dash') synth.playDash();
         else if (ev.type === 'jump') synth.playJump();
         else if (ev.type === 'chef_land') synth.playLand(!!ev.shake);
@@ -1097,69 +1148,73 @@ async function boot(): Promise<void> {
         } else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
         else if (ev.type === 'chop_done') {
           synth.playJudge(true);
-          spawnWorldPop(ev.x, ev.z, zh() ? '切好!' : 'CHOPPED!');
+          spawnWorldPop(ev.x, ev.z, zh() ? '切好' : 'SLICED');
+          recordCraftStep('slice', '切块', 'Slice', '在橡木案板上切出均匀果丁', 'Diced fresh fruit cubes on the oak board');
         } else if (ev.type === 'rinse_done') {
           synth.playIceClink();
-          spawnWorldPop(ev.x, ev.z, zh() ? '洗净 +分' : 'CLEAN!');
+          spawnWorldPop(ev.x, ev.z, zh() ? '洗净' : 'RINSED');
+          recordCraftStep('rinse', '净洗', 'Rinse', '山泉微凉，轻洗果皮余香', 'Rinsed crisp under sparkling water');
+        } else if (ev.type === 'blend_stop') {
+          recordCraftStep('blend', '调和', 'Blend', '细密搅打，色泽与果香交融', 'Blended into a pastel velvety swirl');
         } else if (ev.type === 'blend_warn') {
-          synth.playAlarm();
-          spawnWorldPop(ev.x, ev.z, zh() ? '⚠ 快停机!' : '⚠ OVERFLOW!', true);
+          synth.playPlace();
         } else if (ev.type === 'pour_cup') {
           synth.playIceClink();
+          if (!craftSteps.some((s) => s.step === 'blend')) {
+            recordCraftStep('blend', '调和', 'Blend', '慢速搅打出丝滑果香质感', 'Blended gently to a silky finish');
+          }
+          recordCraftStep('pour', '装杯', 'Pour', '将冰凉奶昔倒入冷饮杯中', 'Poured chilled milkshake into the glass');
         } else if (ev.type === 'trash') {
           synth.playTrash();
           if (ev.label === 'CLEARED') {
-            spawnWorldPop(ev.x, ev.z, zh() ? '已清空搅拌机' : 'CLEARED!');
+            spawnWorldPop(ev.x, ev.z, zh() ? '已清空' : 'CLEARED');
           }
         } else if (ev.type === 'hint') {
           synth.playPlace();
           const msgMap: Record<string, [string, string]> = {
-            CHOP_FIRST: ['Chop fruit first!', '先去切案切块!'],
-            ADD_FRUIT_FIRST: ['Add chopped fruit!', '先放切好的果块!'],
-            BLEND_FIRST: ['Blend first (E)!', '先按 E 搅打!'],
-            BLENDER_FULL: ['Blender full (max 3)!', '最多混搭 3 种水果!'],
-            CLEAR_BLENDER: ['Empty overblended jar!', '先清空过打的搅拌机!'],
+            CHOP_FIRST: ['Chop fruit first!', '先去案板切块'],
+            ADD_FRUIT_FIRST: ['Add chopped fruit!', '先放入切好的果块'],
+            BLEND_FIRST: ['Blend first (E)!', '先按 E 搅打'],
+            BLENDER_FULL: ['Blender full (max 3)!', '最多混搭 3 种水果'],
+            CLEAR_BLENDER: ['Empty jar first!', '先清空搅拌杯'],
           };
           const pair = msgMap[ev.label ?? ''];
           if (pair) spawnWorldPop(ev.x, ev.z, zh() ? pair[1] : pair[0], true);
         } else if (ev.type === 'serve_ok') {
-          synth.playComboServe(ev.combo ?? 1);
-          spawnWorldPop(ev.x, ev.z, ev.label ?? '★');
+          synth.playComboServe(2);
+          spawnWorldPop(ev.x, ev.z, zh() ? '特调完成' : 'CRAFTED');
           const p = loadProgress();
-          p.coins += Math.round((ev.score ?? 50) * 0.5);
           p.served += 1;
-          creationCount = p.served;
+          issueCount = p.served;
           p.unlockedFamilies = [...game.unlockedFamilies];
           saveProgress(p);
-          renderOrders();
-          // Archive this handcrafted creation & place a live 3D voxel trophy cup on the window bar!
+          if (!craftSteps.some((s) => s.step === 'pour')) {
+            recordCraftStep('pour', '成品', 'Served', '落日余晖下的街角出品时刻', 'Finished at the golden-hour pass');
+          }
+          // Archive this bound booklet & place a live 3D voxel trophy cup on the West window bar!
           if (game.lastServed) {
             const served = game.lastServed;
-            savedCreations = saveCreationRecord({
-              id: `c-${Date.now()}`,
-              no: creationCount,
+            savedBooklets = saveBookletRecord({
+              id: `z-${Date.now()}`,
+              no: issueCount,
               title: zh() ? served.sim.titleZh : served.sim.titleEn,
               author: el<HTMLInputElement>('card-author-input').value.trim(),
+              note: el<HTMLInputElement>('card-note-input').value.trim(),
               config: served.config,
               colors: served.sim.colors,
               garnishColor: served.sim.garnishColor,
+              stepCount: craftSteps.length,
               createdAt: Date.now(),
             });
-            scene.syncGalleryCups(savedCreations);
-            if (game.mode === 'free') {
-              window.setTimeout(() => {
-                if (el('creation-modal').hidden) {
-                  void openCreationStudio(served.config, served.sim);
-                }
-              }, 850);
-            }
+            scene.syncGalleryCups(savedBooklets);
+            window.setTimeout(() => {
+              if (el('creation-modal').hidden) {
+                void openBookletStudio(served.config, served.sim, 0);
+              }
+              craftSteps = [];
+              updateZineButtonLabel();
+            }, 800);
           }
-        } else if (ev.type === 'serve_miss') {
-          synth.playTrash();
-          spawnWorldPop(ev.x, ev.z, zh() ? '点单不符!' : 'WRONG ORDER!', true);
-        } else if (ev.type === 'order_expired') {
-          synth.playAlarm();
-          renderOrders();
         }
       }
     }
@@ -1189,18 +1244,6 @@ async function boot(): Promise<void> {
     if (now - lastHudSync > 120) {
       lastHudSync = now;
       renderHudNumbers();
-      renderOrders();
-    }
-
-    if (game.shiftOver && !shiftModalShown) {
-      shiftModalShown = true;
-      const stars = game.score >= 450 ? '★★★' : game.score >= 220 ? '★★☆' : game.score >= 80 ? '★☆☆' : '☆☆☆';
-      el('shift-stars').textContent = stars;
-      el('s-val-score').textContent = String(game.score);
-      el('s-val-cups').textContent = String(game.servedCount);
-      el('s-val-codex').textContent = `${game.unlockedFamilies.length}/${atlas.groups.length}`;
-      el('shift-modal').hidden = false;
-      synth.playServeChime();
     }
 
     requestAnimationFrame(tick);
