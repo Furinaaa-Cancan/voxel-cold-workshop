@@ -14,6 +14,8 @@ import {
   interactPrimary,
   setDynamicColliders,
   setWorldColliders,
+  sitOnBench,
+  standUpFromBench,
   stepKitchen,
   throwHeldItem,
   triggerDash,
@@ -293,4 +295,23 @@ test('clicking an indoor fruit crate while outdoors routes cleanly through the o
     stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0, holdingChop: false });
   }
   assert.equal(game.chef.holding?.kind, 'whole_fruit');
+});
+
+test('barista can sit on a park bench to relax and stands cleanly back up on WASD or standUp', () => {
+  const game = createKitchenGame(atlas, 'free');
+  setWorldColliders([]);
+  game.chef.x = 7.2;
+  game.chef.z = 15.0; // standing near bench at (1.2, 12.5)
+  sitOnBench(game, 1.2, 12.5, 0.46, 0);
+  assert.ok(game.chef.seated !== null);
+  assert.equal(game.chef.y, 0.46);
+  stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0, holdingChop: false });
+  assert.ok((game.chef.seated?.sipPhase ?? 0) > 0);
+  // Pressing WASD stands cleanly back up at the saved safe standing spot
+  stepKitchen(game, atlas, 0.05, { moveX: 1, moveZ: 0, holdingChop: false });
+  assert.equal(game.chef.seated, null);
+  // Explicit standUpFromBench works cleanly too
+  sitOnBench(game, 1.2, 12.5, 0.46, 0);
+  standUpFromBench(game);
+  assert.equal(game.chef.seated, null);
 });

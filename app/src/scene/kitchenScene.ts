@@ -20,7 +20,7 @@ import {
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.ts';
 import type { AtlasIndex, BaseLiquidId, SimulationResult } from '../types.ts';
 import { buildCoolCornerArchitecture } from './voxelArchitecture.ts';
-import { LivingNeighborhood } from './livingWorld.ts';
+import { LivingNeighborhood, type WorldInteractiveSpot } from './livingWorld.ts';
 import {
   VOXEL_GLASS_MAT,
   VOXEL_GLOW_MAT,
@@ -44,7 +44,7 @@ import {
 } from './voxelKitchenProps.ts';
 import { buildCoolCornerStreetWorld } from './voxelStreet.ts';
 
-export type LightingMood = 'day' | 'golden';
+export type LightingMood = 'day' | 'golden' | 'twilight';
 export type CameraMode = 'iso' | 'third' | 'first';
 
 interface Particle {
@@ -91,6 +91,23 @@ function createSkyTexture(mood: LightingMood): THREE.CanvasTexture {
     grad.addColorStop(1.0, '#e8dfd2');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 256);
+  } else if (mood === 'twilight') {
+    // 19:15 Deep Blue-Hour Twilight with subtle twinkling zenith stars & rose horizon!
+    grad.addColorStop(0.0, '#121833');
+    grad.addColorStop(0.22, '#222b52');
+    grad.addColorStop(0.42, '#4a436e');
+    grad.addColorStop(0.56, '#8e5768');
+    grad.addColorStop(0.66, '#c77c6e');
+    grad.addColorStop(0.80, '#6a4b5d');
+    grad.addColorStop(1.0, '#2a2233');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 42; i++) {
+      const sx = (i * 97 + 19) % 512;
+      const sy = 12 + ((i * 53) % 78);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 244, 214, 0.85)' : 'rgba(220, 232, 255, 0.6)';
+      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1.4, i % 5 === 0 ? 2 : 1.4);
+    }
   } else {
     // Makoto Shinkai / Firewatch Golden-Hour Sunset Sky!
     grad.addColorStop(0.0, '#1e2b4d');
@@ -204,15 +221,21 @@ export class KitchenScene {
   private skyMat: THREE.MeshBasicMaterial;
   private skyDayTex: THREE.CanvasTexture;
   private skyDuskTex: THREE.CanvasTexture;
+  private skyTwilightTex: THREE.CanvasTexture;
   private swayNodes: THREE.Object3D[] = [];
+  private treeRustles: number[] = [];
   private duskWindowMat: THREE.MeshStandardMaterial | null = null;
   private duskGroundGlows: THREE.Group | null = null;
+  private landRing!: THREE.Mesh;
+  private landRingMat!: THREE.MeshBasicMaterial;
+  private landRingLife = 0;
   private galleryGroup = new THREE.Group();
   private throwArcGroup = new THREE.Group();
   private throwArcBeads: THREE.Mesh[] = [];
   private throwArcRing: THREE.Mesh;
   private showThrowPreview = false;
   private mood: LightingMood = 'golden';
+  private timeOfDay = 0.74; // 0 = Noon/Afternoon, 0.74 = 17:45 Golden Sunset (Default), 1.0 = 19:15 Blue-Hour Twilight
 
   private chefRig: VoxelChefRig;
   private fpHandAnchor: THREE.Group;
@@ -292,9 +315,10 @@ export class KitchenScene {
     this.scene.background = new THREE.Color('#df9d7e');
     this.scene.fog = new THREE.Fog('#e4a686', 44, 112);
 
-    // Procedural atmospheric gradient sky dome (Makoto Shinkai Golden-Hour Sunset default!)
+    // Procedural atmospheric gradient sky dome (Daylight / Golden-Hour Sunset / Blue-Hour Twilight!)
     this.skyDayTex = createSkyTexture('day');
     this.skyDuskTex = createSkyTexture('golden');
+    this.skyTwilightTex = createSkyTexture('twilight');
     this.skyMat = new THREE.MeshBasicMaterial({
       map: this.skyDuskTex,
       side: THREE.DoubleSide,
@@ -422,6 +446,7 @@ export class KitchenScene {
     this.scene.add(street.group);
     this.warmLights.push(...street.streetLights);
     this.swayNodes.push(...street.swayNodes);
+    this.treeRustles = this.swayNodes.map(() => 0);
     this.duskWindowMat = street.duskWindowMat;
     this.duskGroundGlows = street.duskGroundGlows;
     setWorldColliders([...arch.colliders, ...street.colliders]);
@@ -481,6 +506,18 @@ export class KitchenScene {
     this.chefShadow = new THREE.Mesh(shadowGeo, this.chefShadowMat);
     this.chefShadow.position.set(0, 0.015, 0);
     this.scene.add(this.chefShadow);
+
+    // Subtle expanding pale-gold ground ring on jump landing
+    this.landRingMat = new THREE.MeshBasicMaterial({
+      color: '#fff2d8',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.landRing = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.01, 20), this.landRingMat);
+    this.landRing.visible = false;
+    this.scene.add(this.landRing);
+
     this.scene.add(this.chefRig.root);
 
     this.scene.add(this.dynamicGroup);
@@ -709,75 +746,108 @@ export class KitchenScene {
   }
 
   setMood(mood: LightingMood): void {
-    this.mood = mood;
-    this.skyMat.map = mood === 'day' ? this.skyDayTex : this.skyDuskTex;
-    this.skyMat.needsUpdate = true;
-    this.sunsetGroup.visible = mood === 'golden';
-    if (mood === 'day') {
-      this.scene.background = new THREE.Color('#dceef5');
-      if (this.scene.fog) {
-        this.scene.fog.color.set('#e8f1f3');
-        this.scene.fog.near = 52;
-        this.scene.fog.far = 122;
-      }
-      this.renderer.toneMappingExposure = 1.02;
-      this.ambientLight.color.set('#fffaf2');
-      this.ambientLight.intensity = 0.34;
-      this.hemiLight.color.set('#fffbf3');
-      this.hemiLight.groundColor.set('#d5e2de');
-      this.hemiLight.intensity = 0.72;
-      this.sunLight.position.set(-14, 24, 16);
-      this.sunLight.color.set('#fff8eb');
-      this.sunLight.intensity = 1.18;
-      this.fillLight.color.set('#eef7ff');
-      this.fillLight.intensity = 0.26;
-      this.interiorLanternLight.intensity = 0.35;
-      this.warmLights.forEach((l) => (l.intensity = 0.24));
-      VOXEL_GLOW_MAT.emissiveIntensity = 0.26;
-      this.bloomPass.strength = 0.14;
-      this.bloomPass.threshold = 0.92;
-      if (this.duskWindowMat) {
-        this.duskWindowMat.color.set('#bcd4dc');
-        this.duskWindowMat.emissiveIntensity = 0.0;
-      }
-      if (this.duskGroundGlows) this.duskGroundGlows.visible = false;
-      this.sunbeams.forEach((b) => (b.visible = true));
-    } else {
-      // ---- BLOCKBUSTER GOLDEN-HOUR SUNSET (17:45 MAKOTO SHINKAI CINEMA!) ----
-      this.scene.background = new THREE.Color('#df9c7e');
-      if (this.scene.fog) {
-        this.scene.fog.color.set('#e6a886');
-        this.scene.fog.near = 38;
-        this.scene.fog.far = 104;
-      }
-      this.renderer.toneMappingExposure = 1.08;
-      // Soft twilight violet-amber ambient & sky-to-terracotta hemisphere fill
-      this.ambientLight.color.set('#ffd2b0');
-      this.ambientLight.intensity = 0.22;
-      this.hemiLight.color.set('#8f95cc');
-      this.hemiLight.groundColor.set('#c98664');
-      this.hemiLight.intensity = 0.56;
-      // Low raking molten-gold setting sun casting dramatic long shadows across the street corner!
-      this.sunLight.position.set(22, 11.2, -19);
-      this.sunLight.color.set('#ffa95e');
-      this.sunLight.intensity = 1.65;
-      // Cool lavender-periwinkle twilight counter-rim fill from the opposite sky
-      this.fillLight.color.set('#9ab4f2');
-      this.fillLight.intensity = 0.38;
-      // Cozy glowing amber cafe interior + blooming streetlights & pendants!
-      this.interiorLanternLight.intensity = 3.2;
-      this.warmLights.forEach((l) => (l.intensity = 2.45));
-      VOXEL_GLOW_MAT.emissiveIntensity = 2.15;
-      this.bloomPass.strength = 0.34;
-      this.bloomPass.radius = 0.68;
-      this.bloomPass.threshold = 0.78;
-      if (this.duskWindowMat) {
-        this.duskWindowMat.color.set('#ffe0a8');
-        this.duskWindowMat.emissiveIntensity = 1.35;
-      }
-      if (this.duskGroundGlows) this.duskGroundGlows.visible = true;
-      this.sunbeams.forEach((b) => (b.visible = false));
+    const t = mood === 'day' ? 0.12 : mood === 'twilight' ? 0.98 : 0.74;
+    this.setTimeOfDay(t);
+  }
+
+  /**
+   * Smooth Tiny-Glade-style continuous Time-of-Day lighting control (0 = Sunlit Afternoon,
+   * 0.74 = Default 17:45 Golden-Hour Sunset, 1.0 = 19:15 Blue-Hour Twilight).
+   */
+  setTimeOfDay(rawT: number): void {
+    const t = Math.max(0, Math.min(1, rawT));
+    this.timeOfDay = t;
+    this.mood = t < 0.42 ? 'day' : t > 0.87 ? 'twilight' : 'golden';
+
+    // Select painted sky dome matching time band
+    const desiredTex = t < 0.42 ? this.skyDayTex : t > 0.87 ? this.skyTwilightTex : this.skyDuskTex;
+    if (this.skyMat.map !== desiredTex) {
+      this.skyMat.map = desiredTex;
+      this.skyMat.needsUpdate = true;
     }
+    this.sunsetGroup.visible = t >= 0.42 && t <= 0.92;
+
+    const cDayBg = new THREE.Color('#dceef5');
+    const cGoldBg = new THREE.Color('#df9c7e');
+    const cTwiBg = new THREE.Color('#2b2844');
+    const bg = t < 0.74
+      ? cDayBg.clone().lerp(cGoldBg, t / 0.74)
+      : cGoldBg.clone().lerp(cTwiBg, (t - 0.74) / 0.26);
+    this.scene.background = bg;
+
+    if (this.scene.fog) {
+      const fDay = new THREE.Color('#e8f1f3');
+      const fGold = new THREE.Color('#e6a886');
+      const fTwi = new THREE.Color('#3b3252');
+      this.scene.fog.color.copy(
+        t < 0.74 ? fDay.lerp(fGold, t / 0.74) : fGold.lerp(fTwi, (t - 0.74) / 0.26),
+      );
+      this.scene.fog.near = t < 0.74 ? 52 - (t / 0.74) * 14 : 38 - ((t - 0.74) / 0.26) * 6;
+      this.scene.fog.far = t < 0.74 ? 122 - (t / 0.74) * 18 : 104 - ((t - 0.74) / 0.26) * 14;
+    }
+
+    // Authentic sun arc sweeping smoothly across the street-corner sky!
+    const arc = t * Math.PI * 0.72;
+    this.sunLight.position.set(
+      -14 + Math.sin(arc) * 37,
+      Math.max(4.5, 24 - t * 17.5),
+      16 - t * 36,
+    );
+
+    const sDay = new THREE.Color('#fff8eb');
+    const sGold = new THREE.Color('#ffa95e');
+    const sTwi = new THREE.Color('#9e7ec2');
+    this.sunLight.color.copy(
+      t < 0.74 ? sDay.lerp(sGold, t / 0.74) : sGold.lerp(sTwi, (t - 0.74) / 0.26),
+    );
+    this.sunLight.intensity = t < 0.74 ? 1.18 + (t / 0.74) * 0.47 : 1.65 - ((t - 0.74) / 0.26) * 1.18;
+
+    const aDay = new THREE.Color('#fffaf2');
+    const aGold = new THREE.Color('#ffd2b0');
+    const aTwi = new THREE.Color('#6f79b8');
+    this.ambientLight.color.copy(
+      t < 0.74 ? aDay.lerp(aGold, t / 0.74) : aGold.lerp(aTwi, (t - 0.74) / 0.26),
+    );
+    this.ambientLight.intensity = t < 0.74 ? 0.34 - (t / 0.74) * 0.12 : 0.22 - ((t - 0.74) / 0.26) * 0.04;
+
+    const hSkyDay = new THREE.Color('#fffbf3');
+    const hSkyGold = new THREE.Color('#8f95cc');
+    const hSkyTwi = new THREE.Color('#475394');
+    this.hemiLight.color.copy(
+      t < 0.74 ? hSkyDay.lerp(hSkyGold, t / 0.74) : hSkyGold.lerp(hSkyTwi, (t - 0.74) / 0.26),
+    );
+    const hGndDay = new THREE.Color('#d5e2de');
+    const hGndGold = new THREE.Color('#c98664');
+    const hGndTwi = new THREE.Color('#3d3247');
+    this.hemiLight.groundColor.copy(
+      t < 0.74 ? hGndDay.lerp(hGndGold, t / 0.74) : hGndGold.lerp(hGndTwi, (t - 0.74) / 0.26),
+    );
+    this.hemiLight.intensity = t < 0.74 ? 0.72 - (t / 0.74) * 0.16 : 0.56 - ((t - 0.74) / 0.26) * 0.16;
+
+    this.fillLight.color.set(t < 0.42 ? '#eef7ff' : t > 0.87 ? '#7b99e8' : '#9ab4f2');
+    this.fillLight.intensity = t < 0.74 ? 0.26 + (t / 0.74) * 0.12 : 0.38 + ((t - 0.74) / 0.26) * 0.14;
+
+    // Warm jewel-box café interior, streetlamps, glowing windows & bloom ramp up seamlessly toward dusk!
+    const duskRamp = Math.max(0, Math.min(1, (t - 0.32) / 0.52));
+    this.renderer.toneMappingExposure = 1.02 + duskRamp * 0.06;
+    this.interiorLanternLight.intensity = 0.35 + duskRamp * 3.15;
+    this.warmLights.forEach((l) => (l.intensity = 0.24 + duskRamp * 2.55));
+    VOXEL_GLOW_MAT.emissiveIntensity = 0.26 + duskRamp * 2.15;
+    this.bloomPass.strength = 0.14 + duskRamp * 0.24;
+    this.bloomPass.radius = 0.68;
+    this.bloomPass.threshold = 0.92 - duskRamp * 0.16;
+    if (this.duskWindowMat) {
+      const wDay = new THREE.Color('#bcd4dc');
+      const wWarm = new THREE.Color('#ffe0a8');
+      this.duskWindowMat.color.copy(wDay.lerp(wWarm, duskRamp));
+      this.duskWindowMat.emissiveIntensity = duskRamp * 1.55;
+    }
+    if (this.duskGroundGlows) this.duskGroundGlows.visible = duskRamp > 0.35;
+    this.sunbeams.forEach((b) => (b.visible = t < 0.42));
+  }
+
+  getTimeOfDay(): number {
+    return this.timeOfDay;
   }
 
   getMood(): LightingMood {
@@ -937,6 +1007,10 @@ export class KitchenScene {
       } else if (ev.type === 'chef_land') {
         const gy = getGroundHeight(wx, wz);
         this.spawnParticles(wx, gy + 0.08, wz, '#f2e8da', 8, 1.45);
+        this.landRing.position.set(wx, gy + 0.025, wz);
+        this.landRing.scale.set(0.6, 1, 0.6);
+        this.landRing.visible = true;
+        this.landRingLife = 1.0;
       } else if (ev.type === 'footstep') {
         const gy = getGroundHeight(wx, wz);
         if (Math.random() < 0.45) {
@@ -956,10 +1030,10 @@ export class KitchenScene {
     }
   }
 
-  render(state: KitchenGameState, dt: number, nowSec: number): void {
+  render(state: KitchenGameState, dt: number, nowSec: number): { birdStartled: boolean } {
     this.syncCrates(state.crateFruits);
     const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
-    this.living.update(dt, nowSec, cx, cz);
+    const liveRes = this.living.update(dt, nowSec, cx, cz, this.timeOfDay);
     setDynamicColliders(this.living.getNpcColliders());
 
     // Velvet exponential damping for orbit, pitch, and zoom controls
@@ -976,11 +1050,43 @@ export class KitchenScene {
       if (this.fullRoofGroup) this.fullRoofGroup.visible = outsideShop;
     }
 
-    // Gentle summer afternoon breeze sway on all street trees!
+    // Gentle breeze sway + tactile rustle & falling leaves when the barista brushes near any street tree!
+    const chefSpd = Math.hypot(state.chef.vx, state.chef.vz);
     this.swayNodes.forEach((node, idx) => {
-      node.rotation.z = Math.sin(nowSec * 1.15 + idx * 1.3) * 0.018;
-      node.rotation.x = Math.cos(nowSec * 0.92 + idx * 0.9) * 0.012;
+      const d = Math.hypot(cx - node.position.x, cz - node.position.z);
+      if (d < 1.85 && (chefSpd > 0.4 || !state.chef.grounded)) {
+        if ((this.treeRustles[idx] ?? 0) < 0.35) {
+          this.spawnParticles(
+            node.position.x + (Math.random() - 0.5) * 1.4,
+            3.2 + Math.random() * 1.1,
+            node.position.z + (Math.random() - 0.5) * 1.4,
+            this.timeOfDay > 0.5 ? '#e8b578' : '#9dbd7a',
+            3,
+            0.7,
+            1.1,
+            0.095,
+          );
+        }
+        this.treeRustles[idx] = 1.0;
+      }
+      const rustle = this.treeRustles[idx] ?? 0;
+      if (rustle > 0.005) {
+        this.treeRustles[idx] = Math.max(0, rustle - dt * 1.9);
+      }
+      const rustleWave = Math.sin(nowSec * 14 + idx) * rustle * 0.055;
+      node.rotation.z = Math.sin(nowSec * 1.15 + idx * 1.3) * 0.018 + rustleWave;
+      node.rotation.x = Math.cos(nowSec * 0.92 + idx * 0.9) * 0.012 + rustleWave * 0.6;
     });
+
+    // Expanding soft pale-gold landing ring
+    if (this.landRingLife > 0) {
+      this.landRingLife = Math.max(0, this.landRingLife - dt * 2.8);
+      const prog = 1 - this.landRingLife;
+      const sc = 0.65 + prog * 1.35;
+      this.landRing.scale.set(sc, 1, sc);
+      this.landRingMat.opacity = this.landRingLife * 0.42;
+      if (this.landRingLife <= 0) this.landRing.visible = false;
+    }
 
     // Update 3D Parabolic Throw Arc Preview while player aims with Q!
     const hold = state.chef.holding;
@@ -1066,23 +1172,30 @@ export class KitchenScene {
         ? -0.14 + Math.max(-0.12, Math.min(0.12, state.chef.vy * 0.03))
         : (-0.09 + Math.sin(state.chef.walkCycle) * 0.09) * Math.min(1, speedRatio);
 
-    // Smooth stride limb swing (tucked mid-air pose when jumping, smooth return to 0 on stop!)
+    // Smooth stride limb swing (cozy seated pose on benches, tucked mid-air pose when jumping!)
+    const isSeated = state.chef.seated !== null;
     const targetSwing = !state.chef.grounded
       ? 0.28
       : Math.sin(state.chef.walkCycle) * 0.46 * Math.min(1.15, speedRatio);
     const limbEase = 1 - Math.exp(-18 * dt);
-    this.chefRig.leftLeg.rotation.x += (targetSwing - this.chefRig.leftLeg.rotation.x) * limbEase;
-    this.chefRig.rightLeg.rotation.x += (-targetSwing - this.chefRig.rightLeg.rotation.x) * limbEase;
+    const targetLegL = isSeated ? -1.28 : targetSwing;
+    const targetLegR = isSeated ? -1.28 : -targetSwing;
+    this.chefRig.leftLeg.rotation.x += (targetLegL - this.chefRig.leftLeg.rotation.x) * limbEase;
+    this.chefRig.rightLeg.rotation.x += (targetLegR - this.chefRig.rightLeg.rotation.x) * limbEase;
 
-    const holdLift = state.chef.holding ? -1.10 : 0;
-    const targetLeftArm = state.chef.holding ? holdLift : !state.chef.grounded ? -0.55 : -targetSwing * 0.72;
-    const targetRightArm = state.chef.holding ? holdLift : !state.chef.grounded ? -0.55 : targetSwing * 0.72;
+    const sipLift =
+      isSeated && state.chef.holding?.kind === 'cup_filled'
+        ? -1.10 - Math.max(0, Math.sin((state.chef.seated?.sipPhase ?? 0) * 1.35)) * 0.36
+        : -1.10;
+    const holdLift = state.chef.holding ? sipLift : 0;
+    const targetLeftArm = state.chef.holding ? holdLift : isSeated ? -0.35 : !state.chef.grounded ? -0.55 : -targetSwing * 0.72;
+    const targetRightArm = state.chef.holding ? holdLift : isSeated ? -0.35 : !state.chef.grounded ? -0.55 : targetSwing * 0.72;
     this.chefRig.leftArm.rotation.x += (targetLeftArm - this.chefRig.leftArm.rotation.x) * limbEase;
     this.chefRig.rightArm.rotation.x += (targetRightArm - this.chefRig.rightArm.rotation.x) * limbEase;
 
     // Grounded contact shadow disc (stays on groundY and softens/shrinks dynamically as chef jumps!)
     const isFP = !this.titleShowcase && this.cameraMode === 'first';
-    this.chefShadow.visible = !isFP;
+    this.chefShadow.visible = !isFP && !isSeated;
     this.chefShadow.position.set(cx, groundY + 0.015, cz);
     const shadowScale = 1 / (1 + airHeight * 0.58);
     this.chefShadow.scale.set(shadowScale, 1, shadowScale);
@@ -1393,10 +1506,11 @@ export class KitchenScene {
     } else {
       desiredFov = 35 + dashFovBoost * 0.6;
       const pitch = Math.max(0.24, Math.min(1.22, this.camPitch));
-      const dist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.4) * this.camZoom;
-      // Gently follow chef further when exploring the outer street & pocket park!
-      const followW = cx < -7.5 || cz > 4.6 || cx > 9.0 ? 0.68 : 0.36;
-      desiredTarget.set(cx * followW + 0.4, Math.max(0.55, state.chef.y + 0.78), cz * followW + 0.2);
+      const seatZoom = state.chef.seated ? 0.80 : 1.0;
+      const dist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.4) * this.camZoom * seatZoom;
+      // Gently follow chef further when exploring the outer street & pocket park (or centered when seated!)
+      const followW = state.chef.seated ? 0.92 : cx < -7.5 || cz > 4.6 || cx > 9.0 ? 0.68 : 0.36;
+      desiredTarget.set(cx * followW + (state.chef.seated ? 0 : 0.4), Math.max(0.55, state.chef.y + 0.78), cz * followW + (state.chef.seated ? 0 : 0.2));
       desiredPos.set(
         desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx,
         desiredTarget.y + Math.sin(pitch) * dist + syShake,
@@ -1426,6 +1540,7 @@ export class KitchenScene {
     this.camera.position.set(this.curCamPos.x, this.curCamPos.y, this.curCamPos.z);
     this.camera.lookAt(this.curCamTarget.x, this.curCamTarget.y, this.curCamTarget.z);
     this.composer.render();
+    return liveRes;
   }
 
   /**
@@ -1595,6 +1710,32 @@ export class KitchenScene {
       return { kind: 'tile', x: gx, z: gz };
     }
     return { kind: 'world', wx: this.tmpFloorHit.x, wz: this.tmpFloorHit.z };
+  }
+
+  /** Finds the nearest cozy outdoor interactive landmark (café cat, bench, bicycle, seated guest). */
+  findNearbyInteractive(state: KitchenGameState): WorldInteractiveSpot | null {
+    const [cx, cz] = gridToWorld(state.chef.x, state.chef.z);
+    return this.living.findNearbyInteractive(cx, cz);
+  }
+
+  /** Pets the resident ginger-cream café cat on the curved corner bench! */
+  petCafeCat(): boolean {
+    return this.living.petCat();
+  }
+
+  /** Smoothly glides camera orbit/zoom back to default framing (hotkey R). */
+  recenterCamera(chefFacing: number): void {
+    if (this.cameraMode === 'iso') {
+      this.targetCamYaw = Math.PI - 0.26;
+      this.targetCamPitch = 0.64;
+      this.targetCamZoom = 1.02;
+    } else if (this.cameraMode === 'third') {
+      this.targetCamYaw = chefFacing;
+      this.targetCamPitch = 0.34;
+      this.targetThirdDist = 4.6;
+    } else {
+      this.targetFpPitch = -0.10;
+    }
   }
 
   /** Greets the nearest seated café guest if the chef is standing nearby! */

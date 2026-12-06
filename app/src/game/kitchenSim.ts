@@ -142,6 +142,15 @@ export interface ChefState {
   autoChopTile: { x: number; z: number } | null;
   path: Array<{ x: number; z: number }>;
   interactGoal: { x: number; z: number } | null;
+  seated: {
+    wx: number;
+    wz: number;
+    seatY: number;
+    facing: number;
+    standX: number;
+    standZ: number;
+    sipPhase: number;
+  } | null;
 }
 
 export interface KitchenGameState {
@@ -286,6 +295,7 @@ export function createKitchenGame(
       autoChopTile: null,
       path: [],
       interactGoal: null,
+      seated: null,
     },
     projectiles: [],
     servedCups: [],
@@ -680,7 +690,55 @@ export function triggerDash(state: KitchenGameState): void {
  */
 export function triggerJump(state: KitchenGameState): void {
   if (state.shiftOver) return;
+  if (state.chef.seated) {
+    standUpFromBench(state);
+  }
   state.chef.jumpBuffer = 0.13;
+}
+
+/** Smoothly seats the barista on a park bench or curved corner planter bench! */
+export function sitOnBench(
+  state: KitchenGameState,
+  seatWx: number,
+  seatWz: number,
+  seatY: number,
+  facing: number,
+): void {
+  const chef = state.chef;
+  chef.path = [];
+  chef.interactGoal = null;
+  chef.vx = 0;
+  chef.vy = 0;
+  chef.vz = 0;
+  chef.grounded = true;
+  chef.actionBounce = 0.75;
+  chef.seated = {
+    wx: seatWx,
+    wz: seatWz,
+    seatY,
+    facing,
+    standX: chef.x,
+    standZ: chef.z,
+    sipPhase: 0,
+  };
+  chef.x = seatWx + state.width / 2;
+  chef.z = seatWz + state.height / 2;
+  chef.y = seatY;
+  chef.facing = facing;
+}
+
+/** Hops gracefully back off a bench onto the remembered safe standing spot. */
+export function standUpFromBench(state: KitchenGameState): void {
+  const chef = state.chef;
+  if (!chef.seated) return;
+  const s = chef.seated;
+  chef.seated = null;
+  chef.x = s.standX;
+  chef.z = s.standZ;
+  chef.y = getGroundHeight(chef.x - state.width / 2, chef.z - state.height / 2);
+  chef.vy = 0;
+  chef.grounded = true;
+  chef.actionBounce = 0.7;
 }
 
 /**
@@ -1126,6 +1184,26 @@ export function stepKitchen(
   const chef = state.chef;
 
   if (chef.actionBounce > 0) chef.actionBounce = Math.max(0, chef.actionBounce - clampedDt * 5);
+
+  // If currently relaxing on a bench, any directional key stands cleanly back up!
+  if (chef.seated) {
+    if (Math.abs(input.moveX) > 0.05 || Math.abs(input.moveZ) > 0.05 || chef.dashTimer > 0) {
+      standUpFromBench(state);
+    } else {
+      chef.seated.sipPhase += clampedDt;
+      chef.vx = 0;
+      chef.vz = 0;
+      chef.x = chef.seated.wx + state.width / 2;
+      chef.z = chef.seated.wz + state.height / 2;
+      chef.y = chef.seated.seatY;
+      chef.facing = chef.seated.facing;
+      // Continue advancing autonomous stations & rush timers while relaxing!
+      for (const tile of state.tiles) {
+        if (tile.popTimer && tile.popTimer > 0) tile.popTimer = Math.max(0, tile.popTimer - clampedDt * 5.5);
+      }
+      return;
+    }
+  }
 
   // 1. Movement (Keyboard overrides BFS path & autoChop)
   let mx = input.moveX;

@@ -54,6 +54,65 @@ interface Mote {
   ampY: number;
 }
 
+interface CafeCat {
+  root: THREE.Group;
+  body: THREE.Group;
+  tail: THREE.Group;
+  heartGroup: THREE.Group;
+  petTimer: number;
+  wx: number;
+  wz: number;
+}
+
+interface StreetSparrow {
+  root: THREE.Group;
+  leftWing: THREE.Group;
+  rightWing: THREE.Group;
+  state: 'idle' | 'flying';
+  roostIdx: number;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  flightT: number;
+  flightDur: number;
+  peakY: number;
+  hopPhase: number;
+}
+
+export interface WorldInteractiveSpot {
+  kind: 'cat' | 'guest' | 'bench' | 'bike';
+  x: number;
+  z: number;
+  seatY?: number;
+  facing?: number;
+}
+
+const SPARROW_ROOSTS: Array<[number, number]> = [
+  [-0.8, 13.9],
+  [3.6, 14.2],
+  [0.2, 16.9],
+  [-4.4, 7.0],
+  [6.4, 7.0],
+  [-14.8, 6.2],
+  [9.8, 12.6],
+];
+
+const BENCH_SEATS: Array<{ x: number; z: number; seatY: number; facing: number }> = [
+  { x: -2.8, z: 15.2, seatY: 0.46, facing: Math.PI / 2 },
+  { x: 5.2, z: 15.2, seatY: 0.46, facing: -Math.PI / 2 },
+  { x: 1.2, z: 12.5, seatY: 0.46, facing: 0 },
+  { x: -16.4, z: 5.2, seatY: 0.46, facing: Math.PI / 2 },
+  { x: -16.4, z: -2.0, seatY: 0.46, facing: Math.PI / 2 },
+  // Open sunny seat on COOL CORNER's curved oak planter bench right beside the resident cat!
+  { x: -8.61, z: 4.64, seatY: 0.42, facing: 0.56 },
+];
+
+const BIKE_SPOTS: Array<[number, number]> = [
+  [-8.9, 2.45],
+  [-15.6, 12.8],
+];
+
 const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 
 function buildVoxelCloud(scale: number, seed: number): THREE.Group {
@@ -154,6 +213,76 @@ function buildVoxelNpc(style: NpcStyle, seated: boolean): {
   return { root, body, leftArm, rightArm, leftLeg, rightLeg, heartGroup };
 }
 
+/** Cozy ginger-and-cream resident café cat curled on the sunlit curved planter bench! */
+function buildVoxelCat(): { root: THREE.Group; body: THREE.Group; tail: THREE.Group; heartGroup: THREE.Group } {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  const ginger = ['#e89b5a', '#df8e4e', '#efaa6b'];
+  const L = new VoxelLattice(0.026, true);
+  // Plump loaf torso + cream chest & tucked paws
+  L.fillBox(0, 0.10, -0.02, 0.24, 0.16, 0.34, ginger);
+  L.fillBox(0, 0.08, 0.13, 0.16, 0.10, 0.08, P.cream, { overwrite: true });
+  L.fillBox(-0.07, 0.03, 0.15, 0.06, 0.05, 0.08, P.cream, { overwrite: true });
+  L.fillBox(0.07, 0.03, 0.15, 0.06, 0.05, 0.08, P.cream, { overwrite: true });
+  // Head + pointy ears + blush inner ears + tiny dark eyes & pink nose
+  L.fillBox(0, 0.22, 0.15, 0.20, 0.16, 0.18, ginger, { overwrite: true });
+  L.fillBox(-0.07, 0.32, 0.14, 0.055, 0.07, 0.055, ginger, { overwrite: true });
+  L.fillBox(0.07, 0.32, 0.14, 0.055, 0.07, 0.055, ginger, { overwrite: true });
+  L.fillBox(-0.07, 0.31, 0.165, 0.03, 0.04, 0.025, P.blushDeep, { overwrite: true });
+  L.fillBox(0.07, 0.31, 0.165, 0.03, 0.04, 0.025, P.blushDeep, { overwrite: true });
+  L.fillBox(-0.05, 0.23, 0.24, 0.032, 0.036, 0.025, P.charcoal, { overwrite: true });
+  L.fillBox(0.05, 0.23, 0.24, 0.032, 0.036, 0.025, P.charcoal, { overwrite: true });
+  L.fillBox(0, 0.19, 0.245, 0.035, 0.026, 0.025, P.blushDeep, { overwrite: true });
+  body.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_cafe_cat' }));
+
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.13, -0.18);
+  const T = new VoxelLattice(0.026, true);
+  T.fillBox(0, 0.07, -0.04, 0.05, 0.16, 0.05, ginger);
+  T.fillBox(0, 0.16, -0.01, 0.055, 0.06, 0.07, P.cream);
+  tail.add(T.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_cat_tail' }));
+  body.add(tail);
+
+  const heartGroup = new THREE.Group();
+  heartGroup.position.set(0, 0.62, 0.06);
+  const H = new VoxelLattice(0.034, true);
+  H.fillBox(-0.045, 0.06, 0, 0.07, 0.07, 0.05, ['#f5b858', '#f2907e']);
+  H.fillBox(0.045, 0.06, 0, 0.07, 0.07, 0.05, ['#f5b858', '#f2907e']);
+  H.fillBox(0, 0.005, 0, 0.13, 0.07, 0.05, ['#f5b858', '#f2907e']);
+  H.fillBox(0, -0.05, 0, 0.07, 0.055, 0.05, ['#f5b858', '#f2907e']);
+  heartGroup.add(H.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_cat_heart', castShadow: false }));
+  heartGroup.visible = false;
+  root.add(heartGroup);
+
+  return { root, body, tail, heartGroup };
+}
+
+/** Tiny fine-voxel street sparrow that hops around the fountain and flutters away when startled! */
+function buildVoxelBird(): { root: THREE.Group; leftWing: THREE.Group; rightWing: THREE.Group } {
+  const root = new THREE.Group();
+  const bodyPal = ['#a87d60', '#9a6f52'];
+  const L = new VoxelLattice(0.022, true);
+  L.fillBox(0, 0.075, 0, 0.10, 0.09, 0.14, bodyPal);
+  L.fillBox(0, 0.055, 0.02, 0.08, 0.05, 0.10, P.cream, { overwrite: true });
+  L.fillBox(0, 0.135, 0.065, 0.08, 0.075, 0.08, bodyPal, { overwrite: true });
+  L.fillBox(0, 0.125, 0.115, 0.03, 0.026, 0.045, P.brass, { overwrite: true });
+  L.fillBox(0, 0.085, -0.095, 0.06, 0.03, 0.07, P.bark, { overwrite: true });
+  root.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_sparrow', castShadow: false }));
+
+  const makeWing = (side: number) => {
+    const g = new THREE.Group();
+    g.position.set(side * 0.052, 0.09, 0);
+    const W = new VoxelLattice(0.022, true);
+    W.fillBox(side * 0.045, 0, -0.01, 0.09, 0.024, 0.09, P.bark);
+    g.add(W.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_sparrow_wing', castShadow: false }));
+    root.add(g);
+    return g;
+  };
+  return { root, leftWing: makeWing(-1), rightWing: makeWing(1) };
+}
+
 export class LivingNeighborhood {
   readonly group = new THREE.Group();
   private clouds: Array<{ mesh: THREE.Group; speed: number; minX: number; maxX: number }> = [];
@@ -161,6 +290,10 @@ export class LivingNeighborhood {
   private seatedGuests: SeatedGuest[] = [];
   private fountainDrops: FountainDrop[] = [];
   private motes: Mote[] = [];
+  private fireflies: Mote[] = [];
+  private fireflyGroup = new THREE.Group();
+  private cafeCat!: CafeCat;
+  private sparrows: StreetSparrow[] = [];
   private npcColliders: Array<{ kind: 'circle'; cx: number; cz: number; r: number }> = [];
 
   constructor() {
@@ -345,6 +478,112 @@ export class LivingNeighborhood {
     for (const g of this.seatedGuests) {
       this.npcColliders.push({ kind: 'circle', cx: g.root.position.x, cz: g.root.position.z, r: 0.32 });
     }
+
+    // 6. Resident Ginger-Cream Café Cat perched on the curved corner timber bench!
+    const cat = buildVoxelCat();
+    const catWx = -7.80;
+    const catWz = 5.50;
+    cat.root.position.set(catWx, 0.44, catWz);
+    cat.root.rotation.y = 2.32;
+    this.group.add(cat.root);
+    this.cafeCat = {
+      root: cat.root,
+      body: cat.body,
+      tail: cat.tail,
+      heartGroup: cat.heartGroup,
+      petTimer: 0,
+      wx: catWx,
+      wz: catWz,
+    };
+
+    // 7. Three Playful Street Sparrows around the Pocket Park Fountain & Sunlit Sidewalk!
+    [0, 1, 3].forEach((roostIdx, idx) => {
+      const bird = buildVoxelBird();
+      const [rx, rz] = SPARROW_ROOSTS[roostIdx]!;
+      bird.root.position.set(rx, getGroundHeight(rx, rz), rz);
+      bird.root.rotation.y = idx * 2.1;
+      this.group.add(bird.root);
+      this.sparrows.push({
+        root: bird.root,
+        leftWing: bird.leftWing,
+        rightWing: bird.rightWing,
+        state: 'idle',
+        roostIdx,
+        fromX: rx,
+        fromZ: rz,
+        toX: rx,
+        toZ: rz,
+        flightT: 0,
+        flightDur: 1.4,
+        peakY: 3.1,
+        hopPhase: idx * 2.3,
+      });
+    });
+
+    // 8. Golden-Hour & Twilight Glowing Fireflies around the Fountain & Streetlamps!
+    this.fireflyGroup.name = 'twilight_fireflies';
+    const ffMat = new THREE.MeshBasicMaterial({ color: '#ffe58a' });
+    const ffCoords: Array<[number, number, number]> = [
+      [0.2, 1.3, 14.2], [2.4, 1.6, 15.8], [-1.2, 1.4, 16.4], [3.8, 1.2, 13.4],
+      [-5.2, 2.2, 14.8], [7.8, 2.1, 14.6], [-8.8, 1.9, 3.8], [-6.8, 1.5, 6.2],
+      [11.8, 2.0, 5.8], [-14.8, 1.8, 3.2], [1.8, 1.8, 17.0], [-3.2, 1.6, 12.6],
+      [5.6, 1.7, 16.2], [-10.2, 1.4, 1.8],
+    ];
+    ffCoords.forEach(([fx, fy, fz], i) => {
+      const mesh = new THREE.Mesh(BOX_GEO, ffMat);
+      mesh.scale.setScalar(0.055);
+      mesh.position.set(fx, fy, fz);
+      this.fireflyGroup.add(mesh);
+      this.fireflies.push({
+        mesh,
+        baseX: fx,
+        baseY: fy,
+        baseZ: fz,
+        phase: i * 1.17,
+        ampX: 0.42 + (i % 3) * 0.18,
+        ampY: 0.24 + (i % 2) * 0.14,
+      });
+    });
+    this.group.add(this.fireflyGroup);
+  }
+
+  petCat(): boolean {
+    this.cafeCat.petTimer = 3.2;
+    return true;
+  }
+
+  /** Finds the closest cozy outdoor interactive landmark near the barista (cat / guest / bench / bike). */
+  findNearbyInteractive(chefWx: number, chefWz: number): WorldInteractiveSpot | null {
+    let best: WorldInteractiveSpot | null = null;
+    let bestDist = Infinity;
+
+    const catD = Math.hypot(this.cafeCat.wx - chefWx, this.cafeCat.wz - chefWz);
+    if (catD < 1.85 && catD < bestDist) {
+      bestDist = catD;
+      best = { kind: 'cat', x: this.cafeCat.wx, z: this.cafeCat.wz };
+    }
+    for (const g of this.seatedGuests) {
+      const d = Math.hypot(g.root.position.x - chefWx, g.root.position.z - chefWz);
+      if (d < 2.05 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'guest', x: g.root.position.x, z: g.root.position.z };
+      }
+    }
+    for (const [bx, bz] of BIKE_SPOTS) {
+      const d = Math.hypot(bx - chefWx, bz - chefWz);
+      if (d < 1.65 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'bike', x: bx, z: bz };
+      }
+    }
+    for (const b of BENCH_SEATS) {
+      const d = Math.hypot(b.x - chefWx, b.z - chefWz);
+      if (d < 1.65 && d < bestDist) {
+        bestDist = d;
+        best = { kind: 'bench', x: b.x, z: b.z, seatY: b.seatY, facing: b.facing };
+      }
+    }
+    return best;
   }
 
   celebrateGuests(): void {
@@ -376,7 +615,8 @@ export class LivingNeighborhood {
     return this.npcColliders;
   }
 
-  update(dt: number, nowSec: number, chefWx = 999, chefWz = 999): void {
+  update(dt: number, nowSec: number, chefWx = 999, chefWz = 999, duskFactor = 0.75): { birdStartled: boolean } {
+    let birdStartled = false;
     // 1. Drift voxel clouds gently across the sky
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
@@ -465,5 +705,88 @@ export class LivingNeighborhood {
       s.leftArm.rotation.x = -swing * 0.6;
       s.rightArm.rotation.x = swing * 0.6;
     }
+
+    // 6. Animate Resident Café Cat (gentle breathing, tail wag & happy pet hearts!)
+    const cat = this.cafeCat;
+    const catNear = Math.hypot(chefWx - cat.wx, chefWz - cat.wz) < 2.2;
+    cat.tail.rotation.z = Math.sin(nowSec * (cat.petTimer > 0 ? 9 : catNear ? 4.5 : 2.1)) * (cat.petTimer > 0 ? 0.45 : 0.24);
+    cat.body.position.y = Math.sin(nowSec * 2.4) * 0.008;
+    if (cat.petTimer > 0) {
+      cat.petTimer = Math.max(0, cat.petTimer - dt);
+      cat.body.position.y += Math.abs(Math.sin(nowSec * 9.5)) * 0.04;
+      cat.heartGroup.visible = true;
+      cat.heartGroup.position.y = 0.62 + Math.sin(nowSec * 5.2) * 0.10;
+      cat.heartGroup.rotation.y = nowSec * 2.6;
+    } else {
+      cat.heartGroup.visible = false;
+    }
+
+    // 7. Animate Street Sparrows (playful ground hopping + startle-flight parabolic takeoff!)
+    for (const sp of this.sparrows) {
+      if (sp.state === 'idle') {
+        const bx = sp.root.position.x;
+        const bz = sp.root.position.z;
+        const d = Math.hypot(chefWx - bx, chefWz - bz);
+        if (d < 2.35) {
+          // Pick another open roost spot away from the player!
+          let nextIdx = (sp.roostIdx + 2 + Math.floor(Math.random() * 3)) % SPARROW_ROOSTS.length;
+          const [tx, tz] = SPARROW_ROOSTS[nextIdx]!;
+          sp.state = 'flying';
+          sp.roostIdx = nextIdx;
+          sp.fromX = bx;
+          sp.fromZ = bz;
+          sp.toX = tx + (Math.random() - 0.5) * 0.7;
+          sp.toZ = tz + (Math.random() - 0.5) * 0.7;
+          sp.flightT = 0;
+          sp.flightDur = 1.15 + Math.random() * 0.55;
+          sp.peakY = 2.6 + Math.random() * 1.25;
+          birdStartled = true;
+        } else {
+          const hop = Math.max(0, Math.sin(nowSec * 4.2 + sp.hopPhase));
+          const gy = getGroundHeight(bx, bz);
+          sp.root.position.y = gy + (hop > 0.72 ? (hop - 0.72) * 0.36 : 0);
+          sp.root.rotation.y += Math.sin(nowSec * 0.8 + sp.hopPhase) * dt * 0.55;
+          sp.leftWing.rotation.z = 0;
+          sp.rightWing.rotation.z = 0;
+        }
+      } else {
+        sp.flightT += dt / sp.flightDur;
+        if (sp.flightT >= 1) {
+          sp.state = 'idle';
+          sp.root.position.set(sp.toX, getGroundHeight(sp.toX, sp.toZ), sp.toZ);
+          sp.leftWing.rotation.z = 0;
+          sp.rightWing.rotation.z = 0;
+        } else {
+          const t = sp.flightT;
+          const wx = sp.fromX + (sp.toX - sp.fromX) * t;
+          const wz = sp.fromZ + (sp.toZ - sp.fromZ) * t;
+          const baseY = getGroundHeight(sp.fromX, sp.fromZ) * (1 - t) + getGroundHeight(sp.toX, sp.toZ) * t;
+          const wy = baseY + Math.sin(t * Math.PI) * sp.peakY;
+          sp.root.position.set(wx, wy, wz);
+          sp.root.rotation.y = Math.atan2(sp.toX - sp.fromX, sp.toZ - sp.fromZ);
+          const flap = Math.sin(nowSec * 36 + sp.hopPhase) * 0.85;
+          sp.leftWing.rotation.z = flap;
+          sp.rightWing.rotation.z = -flap;
+        }
+      }
+    }
+
+    // 8. Golden-Hour & Blue-Hour Twilight Fireflies
+    const showFF = duskFactor > 0.55;
+    this.fireflyGroup.visible = showFF;
+    if (showFF) {
+      const intensity = Math.min(1, (duskFactor - 0.55) / 0.35);
+      for (const ff of this.fireflies) {
+        ff.mesh.position.set(
+          ff.baseX + Math.sin(nowSec * 0.75 + ff.phase) * ff.ampX,
+          ff.baseY + Math.cos(nowSec * 1.05 + ff.phase) * ff.ampY,
+          ff.baseZ + Math.cos(nowSec * 0.62 + ff.phase) * ff.ampX * 0.7,
+        );
+        const pulse = (0.45 + 0.55 * Math.max(0, Math.sin(nowSec * 2.6 + ff.phase * 2))) * intensity;
+        ff.mesh.scale.setScalar(0.02 + pulse * 0.048);
+      }
+    }
+
+    return { birdStartled };
   }
 }

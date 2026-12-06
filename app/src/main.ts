@@ -20,6 +20,8 @@ import {
   interactAction,
   interactPrimary,
   setCrateFruit,
+  sitOnBench,
+  standUpFromBench,
   stepKitchen,
   throwHeldItem,
   triggerDash,
@@ -197,12 +199,19 @@ async function boot(): Promise<void> {
     el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
     el('start-enter').textContent = zh() ? '进入' : 'Enter';
     el('start-settings').textContent = zh() ? '设置' : 'Settings';
-    const isDay = scene.getMood() === 'day';
+    const moodNow = scene.getMood();
+    const isDay = moodNow === 'day';
     document.body.classList.toggle('mood-golden', !isDay);
     el('settings-title').textContent = zh() ? '设置' : 'Settings';
     el('settings-close').textContent = zh() ? '完成' : 'Done';
     el('set-lbl-mood').textContent = zh() ? '光影' : 'Lighting';
-    el('set-mood-btn').textContent = isDay ? (zh() ? '午后' : 'Daylight') : (zh() ? '夕阳' : 'Sunset');
+    el('set-mood-btn').textContent =
+      moodNow === 'day'
+        ? (zh() ? '午后' : 'Daylight')
+        : moodNow === 'twilight'
+          ? (zh() ? '暮色' : 'Twilight')
+          : (zh() ? '夕阳' : 'Sunset');
+    el<HTMLInputElement>('set-time-range').value = String(Math.round(scene.getTimeOfDay() * 100));
     el('set-lbl-sound').textContent = zh() ? '声音' : 'Audio';
     el('set-sound-btn').textContent = zh() ? (soundOn ? '开' : '关') : soundOn ? 'On' : 'Off';
     el('set-sound-btn').classList.toggle('active', soundOn);
@@ -319,10 +328,51 @@ async function boot(): Promise<void> {
       } else if (tile.kind === 'trash' && hold) {
         hint = zh() ? '丢弃 [SPACE]' : 'Trash [SPACE]';
       }
+    } else if (game.chef.seated) {
+      hint = zh() ? '起身 [E]' : 'Stand Up [E]';
+    } else {
+      const spot = scene.findNearbyInteractive(game);
+      if (spot?.kind === 'cat') hint = zh() ? '抚摸橘猫 [E]' : 'Pet Cat [E]';
+      else if (spot?.kind === 'bench') hint = zh() ? '坐下歇会儿 [E]' : 'Sit on Bench [E]';
+      else if (spot?.kind === 'bike') hint = zh() ? '按响车铃 [E]' : 'Ring Bell [E]';
+      else if (spot?.kind === 'guest') hint = zh() ? '举杯问候 [E]' : 'Say Cheers [E]';
     }
     const hintEl = el('action-hint');
     hintEl.textContent = hint;
     hintEl.hidden = !hint;
+  }
+
+  function triggerOutdoorInteraction(): boolean {
+    if (game.chef.seated) {
+      standUpFromBench(game);
+      synth.playUiTick();
+      return true;
+    }
+    const spot = scene.findNearbyInteractive(game);
+    if (!spot) return false;
+    if (spot.kind === 'cat') {
+      scene.petCafeCat();
+      synth.playCatPurr();
+      spawnWorldPop(spot.x + game.width / 2, spot.z + game.height / 2, '♥');
+      return true;
+    }
+    if (spot.kind === 'bench' && spot.seatY !== undefined && spot.facing !== undefined) {
+      sitOnBench(game, spot.x, spot.z, spot.seatY, spot.facing);
+      synth.playUiTick();
+      return true;
+    }
+    if (spot.kind === 'bike') {
+      synth.playBikeBell();
+      spawnWorldPop(spot.x + game.width / 2, spot.z + game.height / 2, '♪');
+      return true;
+    }
+    if (spot.kind === 'guest') {
+      scene.greetNearbyGuest(game);
+      synth.playJudge(true);
+      spawnWorldPop(spot.x + game.width / 2, spot.z + game.height / 2, '♥');
+      return true;
+    }
+    return false;
   }
 
   let lastOverlayHtml = '';
@@ -586,9 +636,15 @@ async function boot(): Promise<void> {
         const facing = getFacingTile(game);
         if (facing) {
           interactAction(game, atlas);
-        } else if (scene.greetNearbyGuest(game)) {
-          synth.playJudge(true);
+        } else {
+          triggerOutdoorInteraction();
         }
+      }
+    } else if (e.code === 'KeyR') {
+      e.preventDefault();
+      if (!e.repeat) {
+        scene.recenterCamera(game.chef.facing);
+        synth.playUiTick();
       }
     } else if (e.code === 'KeyQ') {
       e.preventDefault();
@@ -824,8 +880,13 @@ async function boot(): Promise<void> {
   el('action-hint').addEventListener('click', () => {
     unlockAudio();
     const txt = el('action-hint').textContent ?? '';
-    if (txt.includes('[E]')) interactAction(game, atlas);
-    else interactPrimary(game, atlas);
+    if (txt.includes('[E]')) {
+      const facing = getFacingTile(game);
+      if (facing) interactAction(game, atlas);
+      else triggerOutdoorInteraction();
+    } else {
+      interactPrimary(game, atlas);
+    }
   });
 
   el('photo-exit').addEventListener('click', () => togglePhotoMode(false));
@@ -872,9 +933,11 @@ async function boot(): Promise<void> {
   el('start-enter').addEventListener('click', () => enterGameFromTitle(mode));
   el('start-settings').addEventListener('click', () => {
     unlockAudio();
+    synth.playUiTick();
     el('settings-modal').hidden = false;
   });
   el('settings-close').addEventListener('click', () => {
+    synth.playUiTick();
     el('settings-modal').hidden = true;
   });
   el('settings-modal').addEventListener('click', (ev) => {
@@ -882,7 +945,15 @@ async function boot(): Promise<void> {
   });
   el('set-mood-btn').addEventListener('click', () => {
     unlockAudio();
-    scene.setMood(scene.getMood() === 'day' ? 'golden' : 'day');
+    synth.playUiTick();
+    const cur = scene.getMood();
+    scene.setMood(cur === 'golden' ? 'twilight' : cur === 'twilight' ? 'day' : 'golden');
+    applyLocale();
+  });
+  el<HTMLInputElement>('set-time-range').addEventListener('input', (ev) => {
+    unlockAudio();
+    const val = Number((ev.target as HTMLInputElement).value) / 100;
+    scene.setTimeOfDay(val);
     applyLocale();
   });
   el('set-sound-btn').addEventListener('click', () => {
@@ -972,6 +1043,8 @@ async function boot(): Promise<void> {
   // ==================== MAIN LOOP ====================
   let lastNow = performance.now();
   let lastHudSync = 0;
+  let wasOutsideShop = false;
+  let lastDoorChimeAt = 0;
 
   function tick(now: number): void {
     const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
@@ -1093,10 +1166,24 @@ async function boot(): Promise<void> {
 
     const anyBlending = game.tiles.some((t) => t.kind === 'blender' && t.blender?.running);
     synth.update(22, anyBlending && !modalOpen && !document.hidden, anyBlending ? 0.75 : 0, 80);
+    const chefWorldX = game.chef.x - game.width / 2;
     const chefWorldZ = game.chef.z - game.height / 2;
-    if (!document.hidden) synth.stepAmbience(dt, chefWorldZ > 4.2 ? 1 : 0);
+    const isOutsideNow = chefWorldZ > 4.45 || chefWorldX < -7.5;
+    if (!onTitleScreen && isOutsideNow !== wasOutsideShop) {
+      wasOutsideShop = isOutsideNow;
+      if (now - lastDoorChimeAt > 1400) {
+        lastDoorChimeAt = now;
+        synth.playDoorChime();
+      }
+    }
+    const fountainDist = Math.hypot(chefWorldX - 1.2, chefWorldZ - 15.2);
+    const fountainProximity = Math.max(0, 1 - fountainDist / 9.5);
+    if (!document.hidden) synth.stepAmbience(dt, isOutsideNow ? 1 : 0, fountainProximity);
 
-    scene.render(game, dt, now * 0.001);
+    const liveRes = scene.render(game, dt, now * 0.001);
+    if (liveRes.birdStartled && !onTitleScreen) {
+      synth.playBirdChirp();
+    }
     renderWorldOverlays();
 
     if (now - lastHudSync > 120) {

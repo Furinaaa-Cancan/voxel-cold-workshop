@@ -16,6 +16,9 @@ export class WorkbenchSynth {
   private waterGain: GainNode | null = null;
   private waterSource: AudioBufferSourceNode | null = null;
 
+  private fountainGain: GainNode | null = null;
+  private fountainSource: AudioBufferSourceNode | null = null;
+
   private lastChopAt = -1;
   private lastServedAt = -1;
   private bgmTimer = 1.2;
@@ -93,6 +96,23 @@ export class WorkbenchSynth {
       this.waterSource = waterSrc;
       this.waterFilter = waterFilter;
       this.waterGain = waterGain;
+
+      // Spatial Pocket Park Fountain water murmur (modulated smoothly by player distance!)
+      const fSrc = ctx.createBufferSource();
+      fSrc.buffer = buf;
+      fSrc.loop = true;
+      const fFilter = ctx.createBiquadFilter();
+      fFilter.type = 'bandpass';
+      fFilter.frequency.value = 1050;
+      fFilter.Q.value = 0.85;
+      const fGain = ctx.createGain();
+      fGain.gain.value = 0;
+      fSrc.connect(fFilter);
+      fFilter.connect(fGain);
+      fGain.connect(ctx.destination);
+      fSrc.start();
+      this.fountainSource = fSrc;
+      this.fountainGain = fGain;
     } catch {
       this.enabled = false;
     }
@@ -413,12 +433,123 @@ export class WorkbenchSynth {
     osc.stop(now + 0.085);
   }
 
+  /** Delicate brass café shop-door chime when crossing the entrance threshold. */
+  playDoorChime(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [1318.5, 987.77].forEach((hz, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.032, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.0004, now + idx * 0.11 + 0.65);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.68);
+    });
+  }
+
+  /** Crisp vintage brass bicycle bell (ding-ding!). */
+  playBikeBell(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [0, 0.14].forEach((offset) => {
+      [2160, 3240].forEach((hz, hi) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, now + offset);
+        gain.gain.setValueAtTime(hi === 0 ? 0.042 : 0.018, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.0004, now + offset + 0.36);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.38);
+      });
+    });
+  }
+
+  /** Cozy ascending kitten chirp & warm purr when petting the café cat. */
+  playCatPurr(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.24);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.27);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  /** Delicate 2-note sunset sparrow flutter-chirp when birds take off. */
+  playBirdChirp(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [0, 0.09].forEach((offset, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const base = idx === 0 ? 1950 : 2250;
+      osc.frequency.setValueAtTime(base, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.28, now + offset + 0.055);
+      gain.gain.setValueAtTime(0.022, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.0004, now + offset + 0.075);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.08);
+    });
+  }
+
+  /** Tactile soft wooden marimba click for subtle UI micro-feedback. */
+  playUiTick(): void {
+    if (!this.enabled) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.032);
+    gain.gain.setValueAtTime(0.026, now);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.038);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.042);
+  }
+
   /**
-   * Gentle healing Lo-Fi Rhodes chord ambience (Fmaj7 -> Em7 -> Dm7 -> Cmaj7).
-   * Quieter outdoors where breeze/fountain feels airy, warmer inside COOL CORNER.
+   * Gentle healing Lo-Fi Rhodes chord ambience (Fmaj7 -> Em7 -> Dm7 -> Cmaj7)
+   * paired with distance-attenuated Pocket Park fountain water murmur.
    */
-  stepAmbience(dt: number, outdoorsFactor = 0): void {
+  stepAmbience(dt: number, outdoorsFactor = 0, fountainProximity = 0): void {
     if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    if (this.fountainGain) {
+      const targetWater = Math.max(0, Math.min(1, fountainProximity)) * 0.017;
+      this.fountainGain.gain.setTargetAtTime(targetWater, this.ctx.currentTime, 0.18);
+    }
     this.bgmTimer -= dt;
     if (this.bgmTimer > 0) return;
     this.bgmTimer = 4.4;
@@ -460,6 +591,7 @@ export class WorkbenchSynth {
     const now = this.ctx.currentTime;
     this.motorGain?.gain.setTargetAtTime(0, now, 0.04);
     this.waterGain?.gain.setTargetAtTime(0, now, 0.04);
+    this.fountainGain?.gain.setTargetAtTime(0, now, 0.08);
   }
 
   dispose(): void {
@@ -467,6 +599,7 @@ export class WorkbenchSynth {
     this.motorOsc?.stop();
     this.motorSub?.stop();
     this.waterSource?.stop();
+    this.fountainSource?.stop();
     this.ctx?.close().catch(() => {});
     this.ctx = null;
   }
