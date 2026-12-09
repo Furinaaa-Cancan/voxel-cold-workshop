@@ -535,7 +535,7 @@ export async function renderBookletPage(
       ctx.textAlign = 'right';
       ctx.fillStyle = th.ink;
       ctx.font = '600 15px "Silkscreen", ui-monospace, monospace';
-      ctx.fillText(`×${sel.parts}`, W - 78, curY + 42);
+      ctx.fillText(`${Math.round(100 * sel.parts / opts.config.fruits.reduce((n,f)=>n+f.parts,0))}%`, W - 78, curY + 42);
 
       // Swatches
       const swColors = [...(f?.skin.slice(0, 1) ?? []), ...(f?.flesh.slice(0, 2) ?? [])];

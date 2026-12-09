@@ -294,7 +294,7 @@ export function simulateMix(atlas: AtlasIndex, input: MixConfig): SimulationResu
   const validSelections: FruitSelection[] = input.fruits
     .filter((s) => fruitMap.has(s.id))
     .slice(0, 3)
-    .map((s) => ({ id: s.id, parts: clamp(Math.round(s.parts || 1), 1, 3) }));
+    .map((s) => ({ id: s.id, parts: clamp(Math.round(s.parts || 1), 1, 1000) }));
 
   if (validSelections.length === 0) {
     const fallback = fruitMap.has('AV-01_hass') ? 'AV-01_hass' : atlas.fruits[0].id;
@@ -434,6 +434,7 @@ export function encodeMixToParams(config: MixConfig, locale?: 'en' | 'zh', atlas
   const fruitSpec = config.fruits
     .map((f) => {
       const token = idToIndex && idToIndex.has(f.id) ? String(idToIndex.get(f.id)) : f.id;
+      if (f.parts > 3) return token + '~' + Math.round(f.parts).toString(36);
       return f.parts > 1 ? `${token}x${f.parts}` : token;
     })
     .join('.');
@@ -457,9 +458,9 @@ export function decodeMixFromParams(search: string, atlas: AtlasIndex): MixConfi
   for (const token of rawFruits.split(/[.,]/)) {
     const trimmed = token.trim();
     if (!trimmed) continue;
-    const match = trimmed.match(/^(.+?)(?:[:x]([1-3]))$/);
+    const match = trimmed.match(/^(.+?)(?:[:x]([1-3])|~([0-9a-z]{1,2}))$/);
     const rawId = match ? match[1] : trimmed;
-    const rawParts = match ? match[2] : '1';
+    const rawParts = match?.[3] ? Number.parseInt(match[3], 36) : Number(match?.[2] ?? 1);
     let matchedId = '';
     if (/^\d+$/.test(rawId)) {
       const idx = Number.parseInt(rawId, 10);
@@ -471,7 +472,7 @@ export function decodeMixFromParams(search: string, atlas: AtlasIndex): MixConfi
       if (found) matchedId = found.id;
     }
     if (!matchedId || fruits.some((x) => x.id === matchedId)) continue;
-    const parts = clamp(Number.parseInt(rawParts || '1', 10) || 1, 1, 3);
+    const parts = clamp(rawParts || 1, 1, 1000);
     fruits.push({ id: matchedId, parts });
     if (fruits.length >= 3) break;
   }

@@ -78,6 +78,9 @@ export function loadNormalizedFruitModel(fruitId: string): Promise<THREE.Group |
   });
 
   modelCache.set(fruitId, promise);
+  void promise.then(model => {
+    if (!model && modelCache.get(fruitId) === promise) modelCache.delete(fruitId);
+  });
   return promise.then((proto) => (proto ? cloneWithFreshMaterials(proto) : null));
 }
 

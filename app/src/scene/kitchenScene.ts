@@ -1,3 +1,5 @@
+import { KnifeBench } from './knifeBench.js';
+import { displayPlate, releaseCuts } from './cutFruitMesh.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -16,6 +18,7 @@ import {
   type HoldItem,
   type KitchenEvent,
   type KitchenGameState,
+  type KitchenTile,
 } from '../game/kitchenSim.ts';
 import { BASE_LIQUIDS, simulateMix } from '../simulation/engine.ts';
 import type { AtlasIndex, BaseLiquidId, SimulationResult } from '../types.ts';
@@ -36,7 +39,6 @@ import {
   buildVoxelCrateStation,
   buildVoxelCupStation,
   buildVoxelDispenserStation,
-  buildVoxelKnife,
   buildVoxelPassStation,
   buildVoxelSinkStation,
   buildVoxelTrashStation,
@@ -65,7 +67,7 @@ interface BlenderVisual {
   jar: THREE.Group;
   blades: THREE.Group;
   chunks: THREE.Group;
-  chunkMats: THREE.MeshStandardMaterial[];
+  servedPieces?: import('../game/fruitCuts.js').Piece[];
   liquid: THREE.Mesh;
   liquidMat: THREE.MeshStandardMaterial;
   foam: THREE.Mesh;
@@ -247,8 +249,9 @@ export class KitchenScene {
   private stationHitboxes: THREE.Mesh[] = [];
   private crateAnchors: THREE.Group[] = [];
   private crateLoadedIds: string[] = ['', '', '', ''];
+  private benches = new Map<string, KnifeBench>();
+  private workingBench: KnifeBench | null = null;
   private tileItemAnchors = new Map<string, { group: THREE.Group; sig: string }>();
-  private chopKnives = new Map<string, THREE.Group>();
   private sinkWaterStream: THREE.Mesh | null = null;
   private blenderVisuals = new Map<string, BlenderVisual>();
   private passSlats: THREE.Mesh[] = [];
@@ -613,11 +616,7 @@ export class KitchenScene {
         this.sinkWaterStream = stream;
       } else if (tile.kind === 'chop') {
         station.add(buildVoxelChopStation());
-        const knife = new THREE.Group();
-        knife.position.set(0.30, 1.02, 0.02);
-        knife.add(buildVoxelKnife());
-        station.add(knife);
-        this.chopKnives.set(`${tile.x},${tile.z}`, knife);
+        this.benches.set(`${tile.x},${tile.z}`,new KnifeBench(station));
       } else if (tile.kind === 'dispenser' && tile.baseId) {
         const base = BASE_LIQUIDS[tile.baseId];
         station.add(buildVoxelDispenserStation(base.color, tile.baseId === 'ice'));
@@ -675,16 +674,6 @@ export class KitchenScene {
     jar.add(blades);
 
     const chunks = new THREE.Group();
-    const chunkMats: THREE.MeshStandardMaterial[] = [];
-    for (let i = 0; i < 6; i++) {
-      const cm = new THREE.MeshStandardMaterial({ color: '#e8a87c', roughness: 0.92 });
-      chunkMats.push(cm);
-      const m = new THREE.Mesh(BOX_GEO, cm);
-      m.scale.setScalar(0.11);
-      const a = (i / 6) * Math.PI * 2;
-      m.position.set(Math.cos(a) * 0.11, 0.13 + (i % 3) * 0.09, Math.sin(a) * 0.11);
-      chunks.add(m);
-    }
     chunks.visible = false;
     jar.add(chunks);
 
@@ -719,7 +708,7 @@ export class KitchenScene {
     lid.add(LD.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_blender_lid' }));
     jar.add(lid);
 
-    this.blenderVisuals.set(key, { root, jar, blades, chunks, chunkMats, liquid, liquidMat, foam, lid, ledMat });
+    this.blenderVisuals.set(key, { root, jar, blades, chunks, liquid, liquidMat, foam, lid, ledMat });
   }
 
   private buildPass(parent: THREE.Group, hasBell: boolean): void {
@@ -875,7 +864,9 @@ export class KitchenScene {
   }
 
   private async attachFruitGlb(parent: THREE.Group, fruitId: string, scale: number): Promise<void> {
+    const generation = parent.userData.itemGeneration;
     const model = await loadNormalizedFruitModel(fruitId);
+    if (parent.userData.itemGeneration !== generation) return;
     if (!model) {
       const f = this.fruitMap.get(fruitId);
       parent.add(makeVoxelCube(scale * 0.7, scale * 0.7, scale * 0.7, f?.skin[0] ?? '#e68c8c', { y: scale * 0.35 }));
@@ -886,13 +877,14 @@ export class KitchenScene {
   }
 
   private clearGroup(g: THREE.Group): void {
-    while (g.children.length > 0) g.remove(g.children[0]);
+    g.userData.itemGeneration = Number(g.userData.itemGeneration ?? 0) + 1;
+    while (g.children.length > 0) { releaseCuts(g.children[0]); g.remove(g.children[0]); }
   }
 
   private itemSignature(item: HoldItem | null): string {
     if (!item) return '';
-    if (item.kind === 'whole_fruit') return `wf:${item.fruitId}:${item.rinsed}:${Math.floor(item.chopProgress / 34)}`;
-    if (item.kind === 'chopped_fruit') return `cf:${item.fruitId}:${item.rinsed}`;
+    if (item.kind === 'whole_fruit') return `wf:${item.fruitId}:${item.rinsed}`;
+    if (item.kind === 'chopped_fruit') return `cf:${item.pieces.map(p=>[p.fruitId,p.fraction,p.x,p.y,p.cuts].join(',')).join(';')}`;
     if (item.kind === 'base_pitcher') return `bp:${item.baseId}`;
     if (item.kind === 'cup_empty') return 'ce';
     return `cup:${item.sim.colors.join(',')}:${item.overblended}`;
@@ -911,19 +903,8 @@ export class KitchenScene {
     }
 
     if (item.kind === 'chopped_fruit') {
-      const f = this.fruitMap.get(item.fruitId);
-      const pal = f?.flesh ?? ['#f0a58b', '#f5c0a8', '#e08970'];
-      parent.add(makeVoxelCube(0.46, 0.05, 0.46, '#faf5ec', { y: 0.025 }));
-      const coords: Array<[number, number, number]> = [
-        [-0.11, 0.11, -0.08],
-        [0.11, 0.11, -0.07],
-        [-0.09, 0.11, 0.10],
-        [0.10, 0.11, 0.10],
-        [0, 0.22, 0.01],
-      ];
-      coords.forEach(([x, y, z], i) => {
-        parent.add(makeVoxelCube(0.13, 0.13, 0.13, pal[i % pal.length]!, { x, y, z }));
-      });
+      parent.add(makeVoxelCube(0.49, 0.035, 0.49, '#faf5ec', { y: 0.018 }));
+      parent.add(displayPlate(item.pieces));
       return;
     }
 
@@ -994,8 +975,8 @@ export class KitchenScene {
     for (const ev of events) {
       if (ev.shake) this.shakeIntensity = Math.max(this.shakeIntensity, ev.shake);
       const [wx, wz] = gridToWorld(ev.x, ev.z);
-      if (ev.type === 'chop' || ev.type === 'chop_done') {
-        this.spawnParticles(wx, 1.12, wz, ev.color ?? '#f2a28c', ev.type === 'chop_done' ? 14 : 7, 2.5);
+      if (ev.type === 'chop') {
+        this.spawnParticles(wx, 1.12, wz, ev.color ?? '#f2a28c', 7, 2.5);
       } else if (ev.type === 'rinse_done') {
         this.spawnParticles(wx, 1.08, wz, '#96dff2', 12, 2.2);
       } else if (ev.type === 'dash') {
@@ -1194,7 +1175,7 @@ export class KitchenScene {
     this.chefRig.rightArm.rotation.x += (targetRightArm - this.chefRig.rightArm.rotation.x) * limbEase;
 
     // Grounded contact shadow disc (stays on groundY and softens/shrinks dynamically as chef jumps!)
-    const isFP = !this.titleShowcase && this.cameraMode === 'first';
+    const isFP = !!this.workingBench || (!this.titleShowcase && this.cameraMode === 'first');
     this.chefShadow.visible = !isFP && !isSeated;
     this.chefShadow.position.set(cx, groundY + 0.015, cz);
     const shadowScale = 1 / (1 + airHeight * 0.58);
@@ -1222,7 +1203,7 @@ export class KitchenScene {
 
     // 2. Facing 4-corner bracket highlight
     const facingTile = getFacingTile(state);
-    if (facingTile) {
+    if (facingTile && !this.workingBench) {
       const [fx, fz] = gridToWorld(facingTile.x + 0.5, facingTile.z + 0.5);
       this.highlightGroup.position.set(fx, 0.94 + Math.sin(nowSec * 6) * 0.015, fz);
       this.highlightGroup.visible = true;
@@ -1262,6 +1243,8 @@ export class KitchenScene {
     let anyRinsing = false;
     for (const tile of state.tiles) {
       const key = `${tile.x},${tile.z}`;
+      const bench=this.benches.get(key);
+      if (bench) { bench.placeMeshes(tile); bench.advanceBodies(dt); }
       const holder = this.tileItemAnchors.get(key);
       if (holder) {
         const sig = this.itemSignature(tile.item);
@@ -1285,20 +1268,17 @@ export class KitchenScene {
         }
       }
 
-      const knife = this.chopKnives.get(key);
-      if (knife) {
-        const isChopping = state.chef.choppingTileKey === key || (tile.popTimer ?? 0) > 0.25;
-        knife.position.y = isChopping ? 1.08 + Math.abs(Math.sin(nowSec * 24)) * 0.24 : 1.02;
-        knife.position.x = isChopping ? 0.02 : 0.30;
-        knife.rotation.x = isChopping ? Math.sin(nowSec * 24) * 0.35 : 0;
-      }
-
       if (tile.kind === 'blender' && tile.blender) {
         const vis = this.blenderVisuals.get(key);
         const b = tile.blender;
         if (vis) {
           const hasContents = b.fruits.length > 0 || b.base !== null;
           vis.liquid.visible = hasContents && (b.base !== null || b.blendProgress > 12);
+          if (vis.servedPieces!==b.pieces) {
+            this.clearGroup(vis.chunks);
+            if(b.pieces.length) vis.chunks.add(displayPlate(b.pieces));
+            vis.servedPieces=b.pieces;
+          }
           vis.chunks.visible = b.fruits.length > 0 && b.blendProgress < 65;
 
           if (b.fruits.length > 0) {
@@ -1308,11 +1288,8 @@ export class KitchenScene {
               vis.cachedMix = simulateMix(this.atlas, buildBlenderMixConfig(b));
             }
             const mix = vis.cachedMix;
-            vis.chunkMats.forEach((cm, ci) => {
-              const pal = mix.chunkPalettes[ci % mix.chunkPalettes.length]!;
-              cm.color.set(pal[ci % pal.length]!);
-            });
-            const fillH = Math.min(0.46, 0.14 + b.fruits.length * 0.09 + (b.base ? 0.10 : 0));
+            const quantity = b.fruits.reduce((sum, f) => sum + f.parts, 0);
+            const fillH = Math.min(0.46, 0.14 + quantity * 0.09 + (b.base ? 0.10 : 0));
             vis.liquid.scale.set(0.34, fillH, 0.34);
             vis.liquid.position.y = 0.04 + fillH / 2;
             vis.liquidMat.color.set(b.blendProgress > 15 ? mix.colors[1]! : mix.chunkPalettes[0]![0]!);
@@ -1463,7 +1440,13 @@ export class KitchenScene {
 
     const dashFovBoost = state.chef.dashTimer > 0 ? 2.4 : 0;
 
-    if (this.titleShowcase) {
+    if (this.workingBench) {
+      const bench=this.workingBench;
+      const distance=Math.max(1,1.18/this.camera.aspect);
+      desiredFov=40;
+      desiredTarget.set(bench.worldX,1.06,bench.worldZ);
+      desiredPos.set(bench.worldX+.045*distance,1.06+.84*distance,bench.worldZ+.68*distance);
+    } else if (this.titleShowcase) {
       // Centered cinema widescreen sunset framing of COOL CORNER, pink parasols, trees & glowing apricot sun!
       desiredFov = 34;
       const driftX = Math.sin(nowSec * 0.16) * 1.05 + this.titleParallaxX * 0.75;
@@ -1663,6 +1646,22 @@ export class KitchenScene {
     this.hoverGroup.visible = true;
   }
 
+  focusBench(tile:KitchenTile|null): KnifeBench|null {
+    if(this.workingBench) this.workingBench.fill.visible=false;
+    this.workingBench=tile ? this.benches.get(`${tile.x},${tile.z}`)??null : null;
+    if(this.workingBench) this.workingBench.fill.visible=true;
+    this.setHoveredTile(null);
+    if (!tile) this.camInitialized=false;
+    return this.workingBench;
+  }
+
+  pointerRay(clientX:number,clientY:number):THREE.Raycaster {
+    const rect=this.renderer.domElement.getBoundingClientRect();
+    this.tmpNdc.set((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2);
+    this.raycaster.setFromCamera(this.tmpNdc,this.camera);
+    return this.raycaster;
+  }
+
   pickTileAt(clientX: number, clientY: number): { x: number; z: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.tmpNdc.set(
@@ -1797,6 +1796,15 @@ export class KitchenScene {
       cup.add(makeVoxelCube(0.09, 0.09, 0.09, c.garnishColor, { x: -0.06, y: 0.51, z: 0.05 }));
       this.galleryGroup.add(cup);
     });
+  }
+
+  captureCraftFrame():string {
+    const source=this.renderer.domElement;
+    const small=document.createElement('canvas');
+    const scale=Math.min(1,640/source.width);
+    small.width=Math.round(source.width*scale);small.height=Math.round(source.height*scale);
+    small.getContext('2d')!.drawImage(source,0,0,small.width,small.height);
+    return small.toDataURL('image/jpeg',.87);
   }
 
   captureSnapshot(): string {

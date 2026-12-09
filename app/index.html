@@ -44,6 +44,11 @@
 
   <!-- BOTTOM HUD: Contextual Station Prompt Only (hidden when strolling) -->
   <footer class="hud-bottom">
+    <div class="bench-actions">
+      <button id="bench-leave" class="pad-btn" type="button">退后</button>
+      <button id="bench-release" class="pad-btn" type="button" hidden>放下刀</button>
+      <button id="bench-serve" class="pad-btn" type="button" hidden>端盘</button>
+    </div>
     <button id="action-hint" class="action-hint" type="button" hidden></button>
   </footer>
 
@@ -60,7 +65,11 @@
         <div class="logo-sub" id="title-heading">街角冷饮工坊</div>
       </div>
       <nav class="title-nav" aria-label="Main Menu">
-        <button id="start-enter" class="title-action primary" type="button">进入</button>
+        <a id="start-pair" class="title-action primary" href="./drink-card.html">给照片做配卡</a>
+        <span class="title-sep" aria-hidden="true">·</span>
+        <button id="start-board" class="title-action" type="button">切水果</button>
+        <span class="title-sep" aria-hidden="true">·</span>
+        <button id="start-enter" class="title-action" type="button">进入</button>
         <span class="title-sep" aria-hidden="true">·</span>
         <button id="start-settings" class="title-action" type="button">设置</button>
       </nav>
@@ -161,6 +170,7 @@
             <input id="card-note-input" type="text" maxlength="54" placeholder="写一句此刻的心情，印进小册子…" />
           </label>
           <div class="creation-actions">
+            <button id="pair-from-booklet" class="hud-btn" type="button">用这杯做配卡</button>
             <button id="card-download-full-btn" class="pad-btn primary" type="button">保存完整小册子 PNG</button>
             <button id="card-download-btn" class="pad-btn" type="button">仅保存当前页 PNG</button>
             <button id="card-copy-btn" class="pad-btn" type="button">复制 3D 复刻链接</button>

@@ -159,6 +159,27 @@ export class WorkbenchSynth {
     }
   }
 
+  playKnifeContact(material:'fruit'|'wood', strength:number):void {
+    if(!this.enabled) return;
+    this.ensureContext();
+    const ctx=this.ctx;
+    if(!ctx) return;
+    const wood=material==='wood';
+    const duration=wood?.085:.055;
+    const audio=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate);
+    const data=audio.getChannelData(0);
+    for(let i=0;i<data.length;i++) {
+      const t=i/ctx.sampleRate;
+      const noise=(Math.random()*2-1)*Math.exp(-t*(wood?260:90));
+      const ring=wood?Math.sin(t*2*Math.PI*195)*Math.exp(-t*44)+.32*Math.sin(t*2*Math.PI*485)*Math.exp(-t*75):0;
+      data[i]=(noise*.52+ring)*(.08+.16*strength);
+    }
+    const source=ctx.createBufferSource();source.buffer=audio;
+    const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=wood?1800:3300;
+    source.connect(filter);filter.connect(ctx.destination);source.start();
+    source.onended=()=>{source.disconnect();filter.disconnect();};
+  }
+
   playSlice(comboIndex = 0): void {
     if (!this.enabled) return;
     this.ensureContext();

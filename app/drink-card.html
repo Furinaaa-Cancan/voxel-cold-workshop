@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3ec">
+  <link rel="icon" href="./logo-mark.svg">
+  <title>饮品配卡 · COOL Corner</title>
+</head>
+<body>
+  <header>
+    <div class="wordmark"><a class="brand" href="./">COOL <i>Corner</i></a><span class="room" data-en="Print studio">配卡工坊</span></div>
+    <a class="shop" href="./" data-en="Visit the shop ↗">去街角小店 ↗</a>
+  </header>
+  <main>
+    <div class="intro">
+      <h1 id="editor-title" data-en="Pixel drink card">像素饮品配卡</h1>
+      <p class="lede" data-en="Choose a glass and a shade from your photograph.">为照片里的那杯，挑一只杯子，配一种颜色。</p>
+    </div>
+    <section class="proof" aria-label="Preview">
+      <div class="sheet" id="proof-sheet"><img id="reference-image" alt="" hidden><canvas id="card" width="1200" height="1200" role="img" aria-label="饮品配卡预览"></canvas></div>
+      <div class="reference"><span class="photo-mark" aria-hidden="true">＋</span>
+        <div><label class="pick-photo" for="photo" tabindex="0" role="button" data-en="Choose a reference photo">选择一张参考照片</label>
+        <input type="file" id="photo" accept="image/*" hidden>
+        <small data-en="Preview together and sample colors. Your photo stays on this device.">放在一起看，也可以从照片取色。照片仅在本机使用。</small></div>
+        <button id="remove-photo" type="button" hidden data-en="Remove">移除</button>
+      </div>
+    </section>
+    <section class="editor" aria-labelledby="editor-title">
+      <fieldset id="vessels"><legend data-en="Glassware">选杯</legend>
+        <div class="glass-list">
+          <label class="glass-option"><input type="radio" name="glass" value="collins" checked>
+            <canvas width="100" height="72" aria-hidden="true"></canvas><span data-en="Collins">柯林斯杯</span></label>
+          <label class="glass-option"><input type="radio" name="glass" value="rocks">
+            <canvas width="100" height="72" aria-hidden="true"></canvas><span data-en="Rocks">岩石杯</span></label>
+          <label class="glass-option"><input type="radio" name="glass" value="coupe">
+            <canvas width="100" height="72" aria-hidden="true"></canvas><span data-en="Coupe">碟形杯</span></label>
+        </div>
+      </fieldset>
+      <div class="drink-row">
+        <div><label for="drink" data-en="Drink">杯中饮品</label><select id="drink"></select></div>
+        <div><label for="liquid" data-en="Drink color">饮品颜色</label><input id="liquid" type="color" value="#c3966d"></div>
+      </div>
+      <div class="palette-label"><span class="field-label" id="paper-label" data-en="Paper color">卡纸配色</span><output id="selected-paper"></output></div>
+      <div id="palette" role="group" aria-labelledby="paper-label"></div>
+      <div id="sampled" hidden><small data-en="Colors from your photo">从照片取色</small><div id="photo-colors" role="group" aria-label="Photo colors"></div></div>
+      <div class="lettering">
+      <label for="name" data-en="Drink name">饮品名字</label>
+      <input id="name" maxlength="36" autocomplete="off">
+      <label for="note" data-en="A line to remember">记下这一刻</label>
+      <input id="note" maxlength="54" placeholder="比如，和小林逛到巷尾，刚好下雨。" data-placeholder="The rain started just as we reached the café.">
+      <label for="author" data-en="Signature">署名</label>
+      <input id="author" maxlength="20" placeholder="你的昵称" data-placeholder="Your name">
+      </div>
+      <button type="button" id="export" disabled class="primary" data-en="Export drink card ↗">导出这张配卡 ↗</button>
+      <div id="status" role="status"></div>
+    </section>
+  </main>
+  <dialog id="result" aria-labelledby="result-title">
+    <form method="dialog"><h2 id="result-title" data-en="Your drink card">你的饮品配卡</h2><button class="close" aria-label="Close">×</button></form>
+    <img id="png" alt="PNG">
+    <p data-en="Save the card and post it alongside your original photo. On a phone, you can also press and hold the image to save it.">保存后，在朋友圈把原照和配卡一起选中。手机也可以长按图片保存。</p>
+    <div class="actions"><a id="download" class="primary" data-en="Save PNG">保存 PNG</a><button type="button" id="share" hidden data-en="Share image">分享图片</button></div>
+    <div id="share-status" role="status"></div>
+  </dialog>
+  <script type="module" src="./src/drinkCard.ts"></script>
+</body>
+</html>

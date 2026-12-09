@@ -13,6 +13,8 @@ declare module 'three' {
     set(x: number, y: number, z: number): this;
     setScalar(s: number): this;
     clone(): Vector3;
+    fromBufferAttribute(attr: Float32BufferAttribute, index: number): this;
+    applyMatrix4(matrix: Matrix4): this;
     lengthSq(): number;
     normalize(): this;
     multiplyScalar(s: number): this;
@@ -20,6 +22,8 @@ declare module 'three' {
     crossVectors(a: Vector3, b: Vector3): this;
     project(camera: Camera): this;
   }
+  export class Matrix4 {}
+  export const ShapeUtils: {triangulateShape(contour: Vector2[], holes: Vector2[][]): number[][]};
   export class Euler {
     x: number;
     y: number;
@@ -31,6 +35,8 @@ declare module 'three' {
     constructor(normal?: Vector3, constant?: number);
   }
   export class Ray {
+    origin: Vector3;
+    direction: Vector3;
     intersectPlane(plane: Plane, target: Vector3): Vector3 | null;
   }
   export interface Intersection {
@@ -52,6 +58,7 @@ declare module 'three' {
     clone(): Color;
     copy(c: Color): this;
     lerp(c: Color, alpha: number): this;
+    getHexString(): string;
     convertSRGBToLinear(): this;
   }
   export class Texture {
@@ -66,9 +73,12 @@ declare module 'three' {
     constructor(canvas: HTMLCanvasElement);
   }
   export class Float32BufferAttribute {
+    count: number;
     constructor(array: ArrayLike<number>, itemSize: number);
   }
   export class BufferGeometry {
+    boundingBox: Box3 | null;
+    getAttribute(name: string): Float32BufferAttribute;
     setAttribute(name: string, attribute: Float32BufferAttribute): this;
     setIndex(index: number[]): this;
     computeBoundingBox(): void;
@@ -123,6 +133,9 @@ declare module 'three' {
     constructor(color: string | number, near?: number, far?: number);
   }
   export class Object3D {
+    parent: Object3D | null;
+    quaternion: {set(x:number,y:number,z:number,w:number):void};
+    matrixWorld: Matrix4;
     name: string;
     visible: boolean;
     position: Vector3;
@@ -135,6 +148,7 @@ declare module 'three' {
     clone(recursive?: boolean): this;
     traverse(callback: (object: Object3D) => void): void;
     updateMatrixWorld(force?: boolean): void;
+    worldToLocal(v: Vector3): Vector3;
     lookAt(x: number, y: number, z: number): void;
   }
   export class Group extends Object3D {}
@@ -145,6 +159,9 @@ declare module 'three' {
     fog: Fog | null;
   }
   export class Camera extends Object3D {}
+  export class OrthographicCamera extends Camera {
+    constructor(left:number,right:number,top:number,bottom:number,near?:number,far?:number);
+  }
   export class PerspectiveCamera extends Camera {
     fov: number;
     aspect: number;

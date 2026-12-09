@@ -142,16 +142,57 @@ export function buildVoxelChopStation(): THREE.Group {
 export function buildVoxelKnife(): THREE.Group {
   return cachedGroup('knife', () => {
     const g = new THREE.Group();
-    const L = new VoxelLattice(0.024);
-    // Steel tapered chef blade
-    L.fillBox(0, 0.04, -0.11, 0.024, 0.09, 0.24, P.steel, { overwrite: true });
-    L.fillBox(0, 0.025, -0.24, 0.024, 0.055, 0.06, P.steel, { overwrite: true });
-    // Riveted sage-wood handle
-    L.fillBox(0, 0.055, 0.09, 0.044, 0.055, 0.16, P.sageDark, { overwrite: true });
-    L.fillBox(0, 0.055, 0.05, 0.052, 0.024, 0.024, P.brass, { overwrite: true });
-    L.fillBox(0, 0.055, 0.13, 0.052, 0.024, 0.024, P.brass, { overwrite: true });
-    g.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_knife' }));
+    const u = .005;
+    const steel = new VoxelLattice(u);
+    // A petty knife: a low heel, a long bevel and a stepped point.
+    for (let z = -60; z <= 1; z++) {
+      const tip = Math.max(0, (-z - 44) / 16);
+      const edge = Math.round(5 * tip * tip);
+      const spine = Math.round(13 - 8 * tip * tip);
+      for (let y = edge; y <= spine; y++) {
+        const band = y - edge;
+        const color = band === 0 ? '#ecf2ed' : band < 3 ? '#bdcfcb' : y === spine ? '#859a9a' : '#a6bab9';
+        steel.set(0, y, z, color);
+        if (band > 2) steel.set(1, y, z, color);
+      }
+    }
+    const wood = new VoxelLattice(u);
+    for (let z = 2; z <= 34; z++) {
+      const t = (z - 2) / 32;
+      const radius = .8 + .18 * Math.sin(t * Math.PI) - .22 * Math.max(0,(t-.86)/.14);
+      for (let x = -4; x <= 4; x++) for (let y = 5; y <= 14; y++) {
+        if ((x / (3.6*radius))**2 + ((y-9.5) / (4.2*radius))**2 > 1) continue;
+        const rivet=(z===11 || z===27) && y===10;
+        const grain=(y + Math.floor(z/13))%4 === 0;
+        wood.set(x,y,z,z<5?'#a7aaa0':rivet?'#d7b97e':grain?'#664631':'#81593d');
+      }
+    }
+    g.add(steel.buildMesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:.22,roughness:.46}),{name:'steel'}));
+    g.add(wood.buildMesh(VOXEL_SOLID_MAT,{name:'walnut'}));
     return g;
+  });
+}
+
+/** Right hand in the knife's own coordinates, with the thumb opposing the index finger. */
+export function buildKnifeHand(): THREE.Group {
+  return cachedGroup('paring-hand', () => {
+    const hand = new THREE.Group();
+    const skin = new VoxelLattice(.0045, true);
+    const warm = '#dcaa86', light = '#e9ba96', crease = '#ca9476';
+    skin.fillEllipsoid(.028,.066,.084,.031,.027,.056,warm);
+    skin.fillLimb([.029,.066,.089],[.051,.078,.142],.026,.023,warm);
+    for (let i=0;i<4;i++) {
+      const z=.036+i*.023, r=.0115-i*.00065;
+      skin.fillLimb([.020,.070,z],[.023,.039,z-.004],r*1.12,r,warm);
+      skin.fillLimb([.023,.039,z-.004],[.008,.030,z-.006],r,r*.88,crease);
+      skin.fillLimb([.008,.030,z-.006],[-.008,.038,z-.007],r*.88,r*.8,light);
+      skin.fillEllipsoid(.023,.081,z+.003,.012,.009,.014,light);
+    }
+    skin.fillLimb([.019,.082,.085],[-.016,.074,.054],.014,.012,light);
+    skin.fillLimb([-.016,.074,.054],[-.016,.055,.026],.012,.010,warm);
+    skin.fillEllipsoid(-.022,.061,.032,.005,.009,.009,'#efd0ad');
+    hand.add(skin.buildMesh(VOXEL_SOLID_MAT,{name:'paring-hand'}));
+    return hand;
   });
 }
 
@@ -287,64 +328,123 @@ export interface VoxelChefRig {
   holdAnchor: THREE.Group;
 }
 
+const REM_PAL = {
+  hair: ['#7ec4f6', '#72baf0', '#8ad0ff', '#69b0ea'] as const,
+  hairShade: ['#5a9fd8', '#5094ce', '#63a8e0'] as const,
+  dress: ['#1e212b', '#252936', '#1a1d26'] as const,
+  apron: ['#fcfdff', '#f4f7fc', '#eef3fa'] as const,
+  ribbon: ['#7ebcf2', '#8cc8fa', '#6eb0ea'] as const,
+  pink: ['#f07aa6', '#f68cb4', '#e56c98'] as const,
+  eye: ['#2c6cd6', '#3a7be6'] as const,
+  skin: ['#fde4d6', '#fae0d0', '#ffe9dc'] as const,
+  blush: ['#f5a9b4', '#f7b4be'] as const,
+};
+
 export function buildVoxelChef(): VoxelChefRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // Torso, neckerchief, cute pixel head with eyes & blush cheeks
-  const L = new VoxelLattice(0.036);
-  // Crisp white chef apron & tunic
-  L.fillCylinder(0, 0.28, 0, 0.24, 0.20, 0.52, P.cream);
-  // Blush apron front pocket
-  L.fillBox(0, 0.46, 0.22, 0.22, 0.15, 0.05, P.blush, { overwrite: true });
-  // Sage neckerchief collar
-  L.fillCylinder(0, 0.78, 0, 0.21, 0.21, 0.09, P.sage, { overwrite: true });
-  // Warm rounded voxel head
-  L.fillEllipsoid(0, 1.07, 0, 0.23, 0.22, 0.22, P.skin, 0, undefined, true);
-  // Warm chestnut voxel hair back & bangs
-  L.fillEllipsoid(0, 1.12, -0.05, 0.23, 0.19, 0.20, P.bark, 0, undefined, true);
-  // Expressive pixel eyes & rosy cheeks facing +Z
-  L.fillBox(-0.085, 1.07, 0.21, 0.045, 0.055, 0.04, P.charcoal, { overwrite: true });
-  L.fillBox(0.085, 1.07, 0.21, 0.045, 0.055, 0.04, P.charcoal, { overwrite: true });
-  L.fillBox(-0.145, 1.01, 0.19, 0.06, 0.04, 0.04, P.blushDeep, { overwrite: true });
-  L.fillBox(0.145, 1.01, 0.19, 0.06, 0.04, 0.04, P.blushDeep, { overwrite: true });
-  body.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_chef_body' }));
+  // Fine-voxel Rem (蕾姆) in classic maid uniform & signature asymmetrical sky-blue bob!
+  const L = new VoxelLattice(0.030);
 
-  // Separate bouncy pleated voxel chef toque!
+  // Flared black maid skirt + delicate white lace hem
+  L.fillCylinder(0, 0.27, 0, 0.295, 0.27, 0.055, REM_PAL.apron);
+  L.fillCylinder(0, 0.32, 0, 0.28, 0.165, 0.30, REM_PAL.dress, { overwrite: true });
+
+  // Fitted dark maid bodice
+  L.fillCylinder(0, 0.60, 0, 0.165, 0.175, 0.22, REM_PAL.dress, { overwrite: true });
+
+  // Crisp white maid apron (front skirt panel, waist sash, chest bib & back bow)
+  L.fillBox(0, 0.45, 0.20, 0.27, 0.27, 0.09, REM_PAL.apron, { overwrite: true });
+  L.fillBox(0, 0.69, 0.155, 0.16, 0.15, 0.06, REM_PAL.apron, { overwrite: true });
+  L.fillCylinder(0, 0.585, 0, 0.185, 0.185, 0.05, REM_PAL.apron, { overwrite: true });
+  // Cute white maid waist bow at the back (-Z)
+  L.fillBox(-0.07, 0.59, -0.21, 0.10, 0.08, 0.06, REM_PAL.apron, { overwrite: true });
+  L.fillBox(0.07, 0.59, -0.21, 0.10, 0.08, 0.06, REM_PAL.apron, { overwrite: true });
+  L.fillBox(0, 0.58, -0.20, 0.06, 0.06, 0.06, REM_PAL.apron, { overwrite: true });
+
+  // Crisp white collar & signature sky-blue neck ribbon bow
+  L.fillCylinder(0, 0.80, 0, 0.185, 0.16, 0.06, REM_PAL.apron, { overwrite: true });
+  L.fillBox(0, 0.78, 0.175, 0.13, 0.06, 0.05, REM_PAL.ribbon, { overwrite: true });
+  L.fillBox(0, 0.72, 0.185, 0.05, 0.09, 0.04, REM_PAL.ribbon, { overwrite: true });
+
+  // Fair rounded voxel head
+  L.fillEllipsoid(0, 1.07, 0, 0.215, 0.205, 0.205, REM_PAL.skin, 0, undefined, true);
+
+  // Signature sky-blue short bob hair (crown, rounded back & cheek-framing side locks)
+  L.fillEllipsoid(0, 1.135, -0.04, 0.245, 0.22, 0.225, REM_PAL.hair, 0, undefined, true);
+  L.fillEllipsoid(0, 0.98, -0.08, 0.23, 0.12, 0.17, REM_PAL.hairShade, 0, undefined, true);
+  // Left & right bob side-locks curving gently around the jaw
+  L.fillBox(-0.205, 1.02, 0.03, 0.08, 0.24, 0.16, REM_PAL.hair, { overwrite: true });
+  L.fillBox(0.205, 1.02, 0.03, 0.08, 0.24, 0.16, REM_PAL.hair, { overwrite: true });
+
+  // Upper forehead fringe + iconic asymmetrical bangs covering her right eye (-X side facing +Z)
+  L.fillBox(0, 1.21, 0.155, 0.36, 0.095, 0.12, REM_PAL.hair, { overwrite: true });
+  L.fillBox(-0.095, 1.11, 0.195, 0.18, 0.15, 0.07, REM_PAL.hair, { overwrite: true });
+  L.fillBox(-0.125, 1.04, 0.195, 0.11, 0.08, 0.06, REM_PAL.hair, { overwrite: true });
+  // Soft wispy strand on the +X forehead edge
+  L.fillBox(0.155, 1.14, 0.185, 0.07, 0.09, 0.06, REM_PAL.hair, { overwrite: true });
+
+  // Expressive visible left eye (+X side, deep blue with crisp white specular highlight)
+  L.fillBox(0.088, 1.06, 0.205, 0.062, 0.068, 0.035, REM_PAL.eye, { overwrite: true });
+  L.fillBox(0.088, 1.095, 0.208, 0.068, 0.025, 0.035, REM_PAL.dress, { overwrite: true });
+  L.fillBox(0.105, 1.078, 0.214, 0.028, 0.028, 0.028, '#ffffff', { overwrite: true });
+  // Soft rosy cheeks
+  L.fillBox(0.135, 1.005, 0.188, 0.055, 0.032, 0.035, REM_PAL.blush, { overwrite: true });
+  L.fillBox(-0.135, 1.005, 0.182, 0.05, 0.03, 0.03, REM_PAL.blush, { overwrite: true });
+
+  // Iconic pink hairclip & tiny pink floral ornament on the left side (+X)
+  L.fillBox(0.155, 1.175, 0.185, 0.075, 0.04, 0.045, REM_PAL.pink, { overwrite: true });
+  L.fillBox(0.205, 1.135, 0.145, 0.065, 0.065, 0.05, REM_PAL.pink, { overwrite: true });
+  L.fillBox(0.215, 1.135, 0.165, 0.028, 0.028, 0.03, '#ffffff', { overwrite: true });
+
+  body.add(L.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_rem_body' }));
+
+  // Separate bouncy white ruffled maid headdress (replaces chef toque, keeps hat bounce!)
   const hat = new THREE.Group();
-  const H = new VoxelLattice(0.036);
-  H.fillCylinder(0, 1.25, 0, 0.21, 0.22, 0.14, P.cream);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    H.fillEllipsoid(Math.cos(a) * 0.12, 1.44, Math.sin(a) * 0.12, 0.13, 0.13, 0.13, P.cream);
+  const H = new VoxelLattice(0.030);
+  // Arched white lace maid headband across the crown
+  for (let i = -6; i <= 6; i++) {
+    const t = i / 6;
+    const x = t * 0.215;
+    const y = 1.355 - t * t * 0.115;
+    const z = 0.035 - Math.abs(t) * 0.035;
+    H.fillBox(x, y, z, 0.05, 0.065, 0.075, REM_PAL.apron, { overwrite: true });
+    // Scalloped lace frill along the top edge
+    if (i % 2 === 0) {
+      H.fillBox(x, y + 0.042, z + 0.01, 0.036, 0.032, 0.045, REM_PAL.apron, { overwrite: true });
+    }
   }
-  H.fillEllipsoid(0, 1.49, 0, 0.18, 0.13, 0.18, P.cream);
-  hat.add(H.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_chef_hat' }));
+  // Tiny dark velvet inner band & pink side accents on headdress tips
+  H.fillBox(-0.22, 1.23, 0.01, 0.045, 0.045, 0.055, REM_PAL.pink, { overwrite: true });
+  H.fillBox(0.22, 1.23, 0.01, 0.045, 0.045, 0.055, REM_PAL.pink, { overwrite: true });
+  hat.add(H.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_rem_headdress' }));
   body.add(hat);
 
-  // Articulated voxel arms
+  // Articulated voxel arms (puffed black maid sleeve + white ruffled cuff + fair hand)
   const makeArm = (side: number) => {
     const g = new THREE.Group();
-    g.position.set(side * 0.28, 0.68, 0.02);
-    const A = new VoxelLattice(0.036, true);
-    A.fillBox(0, -0.06, 0, 0.11, 0.22, 0.11, P.cream);
-    A.fillBox(0, -0.19, 0, 0.095, 0.10, 0.095, P.skin);
-    g.add(A.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_chef_arm' }));
+    g.position.set(side * 0.25, 0.72, 0.02);
+    const A = new VoxelLattice(0.030, true);
+    A.fillBox(0, -0.02, 0, 0.125, 0.12, 0.125, REM_PAL.dress);
+    A.fillBox(0, -0.10, 0, 0.11, 0.06, 0.11, REM_PAL.apron, { overwrite: true });
+    A.fillBox(0, -0.17, 0, 0.088, 0.10, 0.088, REM_PAL.skin, { overwrite: true });
+    g.add(A.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_rem_arm' }));
     body.add(g);
     return g;
   };
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  // Articulated voxel legs
+  // Articulated voxel legs (white knee-high stockings + black Mary Jane shoes)
   const makeLeg = (side: number) => {
     const g = new THREE.Group();
-    g.position.set(side * 0.11, 0.28, 0);
-    const LG = new VoxelLattice(0.036, true);
-    LG.fillBox(0, -0.10, 0, 0.12, 0.22, 0.12, P.charcoal);
-    LG.fillBox(0, -0.23, 0.02, 0.13, 0.08, 0.16, P.bark);
-    g.add(LG.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_chef_leg' }));
+    g.position.set(side * 0.095, 0.28, 0);
+    const LG = new VoxelLattice(0.030, true);
+    LG.fillBox(0, -0.10, 0, 0.098, 0.21, 0.098, REM_PAL.apron);
+    LG.fillBox(0, -0.23, 0.02, 0.11, 0.075, 0.145, REM_PAL.dress, { overwrite: true });
+    g.add(LG.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_rem_leg' }));
     root.add(g);
     return g;
   };
@@ -352,7 +452,7 @@ export function buildVoxelChef(): VoxelChefRig {
   const rightLeg = makeLeg(1);
 
   const holdAnchor = new THREE.Group();
-  holdAnchor.position.set(0, 0.88, 0.44);
+  holdAnchor.position.set(0, 0.86, 0.42);
   body.add(holdAnchor);
 
   return { root, body, hat, leftArm, rightArm, leftLeg, rightLeg, holdAnchor };

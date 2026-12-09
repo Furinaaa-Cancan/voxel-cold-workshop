@@ -35,6 +35,7 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: 750,
     rollupOptions: {
+      input: { game: path.join(appRoot, 'index.html'), card: path.join(appRoot, 'drink-card.html') },
       output: {
         manualChunks: {
           three: ['three'],

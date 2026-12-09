@@ -1,3 +1,4 @@
+import { kitchenKnife } from './ui/kitchenKnife.js';
 import './style.css';
 
 import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
@@ -117,6 +118,10 @@ async function boot(): Promise<void> {
     el('title-overlay').hidden = true;
   }
 
+  const knife = kitchenKnife(scene, host, atlas, () => locale, (material, strength) => synth.playKnifeContact(material,strength), () => synth.playPlace(), (n,photo) => {
+    recordCraftStep('slice','手切果块','Hand cut',`在案板上亲手切开，挑选了 ${n} 块水果`,`Selected ${n} hand-cut pieces from the board`,undefined,photo);
+    synth.playPlace();
+  });
   const worldOverlay = el('world-overlay');
   const floatPops = el('float-pops');
   let toastTimer: number | undefined;
@@ -134,8 +139,9 @@ async function boot(): Promise<void> {
     detailZh: string,
     detailEn: string,
     fruitId?: string,
+    snapshot?: string,
   ): void {
-    const snap = scene.captureSnapshot();
+    const snap = snapshot ?? scene.captureSnapshot();
     const entry: ProcessStepPhoto = {
       step,
       labelZh,
@@ -243,7 +249,11 @@ async function boot(): Promise<void> {
     el('hud-settings-btn').textContent = zh() ? '设置' : 'Settings';
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
     el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
-    el('start-enter').textContent = zh() ? '进入' : 'Enter';
+    el('start-board').textContent = zh() ? '切水果' : 'Cut fruit';
+    el('start-enter').textContent = zh() ? '进店' : 'Enter Shop';
+    el('start-pair').textContent = zh() ? '给照片做配卡' : 'Make a Drink Card';
+    el<HTMLAnchorElement>('start-pair').href = `./drink-card.html?lang=${locale}`;
+    el('pair-from-booklet').textContent = zh() ? '用这杯做配卡' : 'Make a Card With This Drink';
     el('start-settings').textContent = zh() ? '设置' : 'Settings';
     const moodNow = scene.getMood();
     const isDay = moodNow === 'day';
@@ -303,6 +313,7 @@ async function boot(): Promise<void> {
   }
 
   function renderHudNumbers(): void {
+    if (knife.active()) { knife.renderHint(); return; }
     const tile = getFacingTile(game);
     const hold = game.chef.holding;
     let hint = '';
@@ -314,7 +325,7 @@ async function boot(): Promise<void> {
         hint = zh() ? '冲洗 [SPACE]' : 'Rinse [SPACE]';
       } else if (tile.kind === 'chop' && hold?.kind === 'whole_fruit' && !tile.item) {
         hint = zh() ? '放下切果 [SPACE]' : 'Place [SPACE]';
-      } else if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit') {
+      } else if (tile.kind === 'chop' && !hold && tile.item?.kind !== 'chopped_fruit') {
         hint = zh() ? '切果 [E]' : 'Chop [E]';
       } else if (tile.kind === 'chop' && !hold && tile.item?.kind === 'chopped_fruit') {
         hint = zh() ? '端起 [SPACE]' : 'Pick Up [SPACE]';
@@ -388,16 +399,6 @@ async function boot(): Promise<void> {
 
     for (const tile of game.tiles) {
       if (tile.kind === 'floor' || tile.kind === 'counter') continue;
-
-      if (tile.kind === 'chop' && tile.item?.kind === 'whole_fruit' && tile.item.chopProgress > 0) {
-        const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
-        if (!pos.visible) continue;
-        html.push(`<div class="station-hud" style="left:${pos.x}px;top:${pos.y}px">
-          <div class="station-hud-row"><span>${zh() ? '切果' : 'CHOP'}</span><span>${Math.round(tile.item.chopProgress)}%</span></div>
-          <div class="mini-bar"><div class="mini-bar-fill" style="width:${tile.item.chopProgress}%"></div></div>
-        </div>`);
-        continue;
-      }
 
       if (tile.kind === 'sink' && tile.item?.kind === 'whole_fruit') {
         const pos = scene.projectTileTop(tile.x, tile.z, 1.55);
@@ -591,12 +592,14 @@ async function boot(): Promise<void> {
 
   const keys = new Set<string>();
   window.addEventListener('keydown', (e) => {
+    if (knife.active()) { knife.key(e); return; }
     if (document.activeElement?.tagName === 'INPUT') return;
     if (onTitleScreen) {
       if (!el('settings-modal').hidden) {
         if (e.code === 'Escape') el('settings-modal').hidden = true;
         return;
       }
+      if ((e.target as HTMLElement)?.closest('a, button')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         enterGameFromTitle();
@@ -676,6 +679,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
+    if (knife.active()) return;
     if (e.code === 'KeyQ') {
       scene.setThrowPreview(false);
       if (!onTitleScreen && el('crates-modal').hidden && el('creation-modal').hidden) {
@@ -685,7 +689,9 @@ async function boot(): Promise<void> {
   });
 
   // Prevent stuck movement keys if window loses focus while walking
+  window.addEventListener('pointercancel', () => knife.cancel());
   window.addEventListener('blur', () => {
+    knife.cancel();
     keys.clear();
   });
 
@@ -697,6 +703,7 @@ async function boot(): Promise<void> {
   let lastPtrY = 0;
 
   host.addEventListener('pointerdown', (e) => {
+    if (knife.active()) { unlockAudio(); knife.pointerDown(e); return; }
     if (
       !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
@@ -715,6 +722,7 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (knife.active()) { knife.pointerMove(e); return; }
     if (onTitleScreen) {
       const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
@@ -739,6 +747,7 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('pointerup', (e) => {
+    if (knife.active()) { knife.pointerUp(e); return; }
     if (!dragging) return;
     dragging = false;
     if (dragMoved) return;
@@ -768,7 +777,8 @@ async function boot(): Promise<void> {
     'wheel',
     (e) => {
       e.preventDefault();
-      scene.adjustZoom(e.deltaY * 0.0006);
+      if (knife.active()) knife.wheel(e.deltaY,e.shiftKey);
+      else scene.adjustZoom(e.deltaY * 0.0006);
     },
     { passive: false },
   );
@@ -920,6 +930,7 @@ async function boot(): Promise<void> {
   });
 
   el('action-hint').addEventListener('click', () => {
+    if (knife.active()) return;
     unlockAudio();
     const txt = el('action-hint').textContent ?? '';
     if (txt.includes('[E]')) {
@@ -957,6 +968,17 @@ async function boot(): Promise<void> {
   el<HTMLInputElement>('card-note-input').addEventListener('input', () => {
     void refreshBookletCanvas();
   });
+  el('pair-from-booklet').addEventListener('click', () => {
+    const opts = currentBookletOptions();
+    if (!opts) return;
+    const card = new URL('./drink-card.html', location.href);
+    card.searchParams.set('lang', locale);
+    // Keep the kitchen and its unfinished booklet available in the original tab.
+    card.hash = new URLSearchParams({
+      color: opts.sim.colors[1], title: opts.customTitle, author: opts.author, note: opts.note,
+    }).toString();
+    window.open(card.href, '_blank', 'noopener');
+  });
   el('card-download-full-btn').addEventListener('click', async () => {
     const opts = currentBookletOptions();
     if (!opts) return;
@@ -987,6 +1009,14 @@ async function boot(): Promise<void> {
     }
   });
 
+  function startAtBoard():void {
+    enterGameFromTitle();
+    const board=game.tiles.find(t=>t.kind==='chop')!;
+    game.chef.x=board.x+.5;game.chef.z=board.z+1.5;game.chef.facing=Math.PI;
+    board.item={kind:'whole_fruit',fruitId:game.crateFruits[0],rinsed:false};
+    knife.open(game,board);
+  }
+  el('start-board').addEventListener('click',startAtBoard);
   el('start-enter').addEventListener('click', () => enterGameFromTitle());
   el('start-settings').addEventListener('click', () => {
     unlockAudio();
@@ -1117,12 +1147,10 @@ async function boot(): Promise<void> {
       const rgtZ = Math.sin(yaw);
       const moveX = fwdX * forwardInput + rgtX * rightInput;
       const moveZ = fwdZ * forwardInput + rgtZ * rightInput;
-      const holdingChop = keys.has('KeyE') || keys.has('KeyF');
 
       stepKitchen(game, atlas, dt, {
         moveX,
         moveZ,
-        holdingChop,
         lockFacing: scene.getCameraMode() === 'first' ? yaw : undefined,
       });
     }
@@ -1146,10 +1174,9 @@ async function boot(): Promise<void> {
           const gy = getGroundHeight(ev.x - game.width / 2, ev.z - game.height / 2);
           synth.playFootstep(gy < -0.05);
         } else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
-        else if (ev.type === 'chop_done') {
-          synth.playJudge(true);
-          spawnWorldPop(ev.x, ev.z, zh() ? '切好' : 'SLICED');
-          recordCraftStep('slice', '切块', 'Slice', '在橡木案板上切出均匀果丁', 'Diced fresh fruit cubes on the oak board');
+        else if (ev.type === 'open_board') {
+          const board=game.tiles[Math.floor(ev.z)*game.width+Math.floor(ev.x)];
+          keys.clear();dragging=false;knife.open(game,board);
         } else if (ev.type === 'rinse_done') {
           synth.playIceClink();
           spawnWorldPop(ev.x, ev.z, zh() ? '洗净' : 'RINSED');
@@ -1235,11 +1262,13 @@ async function boot(): Promise<void> {
     const fountainProximity = Math.max(0, 1 - fountainDist / 9.5);
     if (!document.hidden) synth.stepAmbience(dt, isOutsideNow ? 1 : 0, fountainProximity);
 
+    knife.tick(dt);
     const liveRes = scene.render(game, dt, now * 0.001);
+    knife.afterRender();
     if (liveRes.birdStartled && !onTitleScreen) {
       synth.playBirdChirp();
     }
-    renderWorldOverlays();
+    if (!knife.active()) renderWorldOverlays();
 
     if (now - lastHudSync > 120) {
       lastHudSync = now;
@@ -1249,6 +1278,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(tick);
   }
 
+  if (new URLSearchParams(location.search).get('station')==='cut' && onTitleScreen) startAtBoard();
   requestAnimationFrame(tick);
 }
 

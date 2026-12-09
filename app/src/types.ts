@@ -55,7 +55,7 @@ export interface BaseLiquid {
 
 export interface FruitSelection {
   id: string;
-  parts: number; // 1..3 ratio weight
+  parts: number; // Relative recipe weight, 1..1000
 }
 
 export interface MixConfig {
