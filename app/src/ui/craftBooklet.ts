@@ -1,10 +1,12 @@
 import { thumbUrl } from '../catalog/atlas.ts';
 import { encodeQR } from '../engine/qr.ts';
-import { BASE_LIQUIDS, encodeMixToParams } from '../simulation/engine.ts';
+import { encodeMixToParams } from '../simulation/engine.ts';
 import type { AtlasIndex, Locale, MixConfig, SimulationResult } from '../types.ts';
+import { storePhotos } from './bookletPhotos.ts';
 
+export { loadBookletPhotos } from './bookletPhotos.ts';
 export type BookletTheme = 'cream' | 'sage' | 'rose' | 'espresso';
-export type CraftStepKind = 'harvest' | 'rinse' | 'slice' | 'blend' | 'pour';
+export type CraftStepKind = 'harvest' | 'rinse' | 'slice' | 'base' | 'blend' | 'pour';
 
 export interface ProcessStepPhoto {
   step: CraftStepKind;
@@ -28,6 +30,7 @@ export interface SavedBookletRecord {
   garnishColor: string;
   stepCount: number;
   createdAt: number;
+  theme: BookletTheme;
 }
 
 export interface BookletOptions {
@@ -41,10 +44,17 @@ export interface BookletOptions {
   author: string;
   note: string;
   issueNo: number;
+  createdAt?: number;
   theme?: BookletTheme;
 }
 
 const GALLERY_KEY = 'cool-corner-creations-v1';
+const GALLERY_LIMIT = 24;
+
+/** Call after saveBookletRecord so a failed or evicted record never leaves orphaned photos. */
+export function saveBookletPhotos(id: string, heroSnapshot: string, steps: ProcessStepPhoto[]): Promise<void> {
+  return storePhotos(id, { heroSnapshot, steps: [...steps] }, () => loadSavedBooklets().map((r) => r.id));
+}
 
 export function loadSavedBooklets(): SavedBookletRecord[] {
   try {
@@ -52,7 +62,7 @@ export function loadSavedBooklets(): SavedBookletRecord[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, 24).map((r) => ({
+    return parsed.slice(0, GALLERY_LIMIT).map((r) => ({
       id: String(r.id ?? `b-${Date.now()}`),
       no: Number(r.no ?? 1),
       title: String(r.title ?? 'COOL Corner Special'),
@@ -63,6 +73,7 @@ export function loadSavedBooklets(): SavedBookletRecord[] {
       garnishColor: String(r.garnishColor ?? '#f29b9b'),
       stepCount: Number(r.stepCount ?? 0),
       createdAt: Number(r.createdAt ?? Date.now()),
+      theme: Object.prototype.hasOwnProperty.call(BOOKLET_THEMES,r.theme) ? r.theme : 'cream',
     }));
   } catch {
     return [];
@@ -70,7 +81,7 @@ export function loadSavedBooklets(): SavedBookletRecord[] {
 }
 
 export function saveBookletRecord(record: SavedBookletRecord): SavedBookletRecord[] {
-  const list = [record, ...loadSavedBooklets().filter((r) => r.id !== record.id)].slice(0, 24);
+  const list = [record, ...loadSavedBooklets().filter((r) => r.id !== record.id)].slice(0, GALLERY_LIMIT);
   try {
     window.localStorage?.setItem(GALLERY_KEY, JSON.stringify(list));
   } catch {}
@@ -161,27 +172,6 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
 function drawCoverImage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -230,8 +220,6 @@ function drawCornerMonogram(ctx: CanvasRenderingContext2D, x: number, y: number,
 
 function drawPageShell(
   ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
   th: ThemePalette,
   pageNum: string,
   sectionLabel: string,
@@ -254,13 +242,13 @@ function drawPageShell(
 
   // Subtle footer folio
   ctx.fillStyle = th.muted;
-  ctx.font = '500 12px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
+  ctx.font = `500 17px ${sans}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(sectionLabel, 58, H - 52);
 
   ctx.textAlign = 'right';
-  ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
+  ctx.font = `400 17px ${mono}`;
   ctx.fillText(pageNum, W - 58, H - 52);
 }
 
@@ -297,7 +285,7 @@ function drawFlavorRadar(
   }
 
   ctx.fillStyle = th.sub;
-  ctx.font = '600 15px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
+  ctx.font = `600 18px ${sans}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   axes.forEach(([label], idx) => {
@@ -306,13 +294,13 @@ function drawFlavorRadar(
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
     ctx.stroke();
-    ctx.fillText(label, cx + Math.cos(a) * (radius + 26), cy + Math.sin(a) * (radius + 22));
+    ctx.fillText(label, cx + Math.cos(a) * (radius + 36), cy + Math.sin(a) * (radius + 24));
   });
 
   ctx.beginPath();
   axes.forEach(([, val], idx) => {
     const a = -Math.PI / 2 + (idx / 5) * Math.PI * 2;
-    const k = Math.max(0.18, val / 100);
+    const k = val / 100;
     const px = cx + Math.cos(a) * radius * k;
     const py = cy + Math.sin(a) * radius * k;
     if (idx === 0) ctx.moveTo(px, py);
@@ -326,504 +314,402 @@ function drawFlavorRadar(
   ctx.stroke();
 }
 
-function drawQrBlock(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  url: string,
-): void {
+// Four white modules around an integer grid keep the QR edges crisp in PNG exports.
+function drawQrBlock(ctx: CanvasRenderingContext2D, cx: number, cy: number, url: string): boolean {
+  if (new TextEncoder().encode(url).length > 100) return false;
   const matrix = encodeQR(url);
   const n = matrix.length;
+  const cell = Math.floor(390 / (n + 8));
+  const size = (n + 8) * cell;
+  const x = Math.round(cx - size / 2);
+  const y = Math.round(cy - size / 2);
   ctx.fillStyle = '#ffffff';
-  drawRoundedRect(ctx, x - 12, y - 12, size + 24, size + 24, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(42, 60, 48, 0.16)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  const cell = size / n;
+  ctx.fillRect(x, y, size, size);
   ctx.fillStyle = '#1f2e25';
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      if (matrix[r]![c]) {
-        ctx.fillRect(x + c * cell, y + r * cell, Math.ceil(cell), Math.ceil(cell));
-      }
+  matrix.forEach((row, r) => row.forEach((dark, c) => {
+    if (dark) ctx.fillRect(x + (c + 4) * cell, y + (r + 4) * cell, cell, cell);
+  }));
+  return true;
+}
+
+const W = 900;
+const H = 1240;
+const inset = 58;
+const innerW = W - inset * 2;
+const serif = '"Fraunces", "Noto Serif SC", "Songti SC", Georgia, serif';
+const sans = '"Plus Jakarta Sans", "Noto Sans SC", sans-serif';
+const mono = 'ui-monospace, "SFMono-Regular", Menlo, monospace';
+
+// The editor accepts 28 title characters and 54 note characters. Balance a
+// second line at a word or CJK boundary instead of squeezing text into one row.
+function drawCaption(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  lineHeight: number,
+): void {
+  if (ctx.measureText(text).width <= width) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const chars = [...text];
+  let split = Math.floor(chars.length / 2);
+  let shortest = Infinity;
+  for (let i = 1; i < chars.length; i++) {
+    if (/[a-z0-9]/i.test(chars[i - 1]) && /[a-z0-9]/i.test(chars[i])) continue;
+    if (/[。，、）！？」”.,!?]/.test(chars[i]) || /[（「“]/.test(chars[i - 1])) continue;
+    const longest = Math.max(
+      ctx.measureText(chars.slice(0, i).join('').trim()).width,
+      ctx.measureText(chars.slice(i).join('').trim()).width,
+    );
+    if (longest < shortest) {
+      shortest = longest;
+      split = i;
     }
   }
+  ctx.fillText(chars.slice(0, split).join('').trim(), x, y - lineHeight / 2, width);
+  ctx.fillText(chars.slice(split).join('').trim(), x, y + lineHeight / 2, width);
 }
 
-function formatToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+function drawPalette(
+  ctx: CanvasRenderingContext2D,
+  colors: string[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  const gap = 4;
+  const cell = (width + gap) / colors.length;
+  colors.forEach((color, i) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + i * cell, y, cell - gap, height);
+  });
 }
 
-/**
- * Renders one of 4 interactive Craft Process Zine spreads (900x1240):
- *  0 = Cover (Hero sunset shot, title, color ribbon, signature)
- *  1 = Botanicals & Tasting Notes (Fruit specimens, flavor radar, barista journal note)
- *  2 = Making-Of Process Contact Sheet (Candid 3D step photos from crate to glass!)
- *  3 = Back Colophon & Scannable 3D Replay QR
- */
+function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | null,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  th: ThemePalette,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  if (image) {
+    drawCoverImage(ctx, image, x, y, width, height);
+  } else {
+    ctx.fillStyle = th.photoBg;
+    ctx.fillRect(x, y, width, height);
+    drawCornerMonogram(ctx, x + width / 2 - 36, y + height / 2 - 36, 1.1, th.muted);
+  }
+  ctx.restore();
+}
+
+function drawContactSheet(
+  ctx: CanvasRenderingContext2D,
+  steps: ProcessStepPhoto[],
+  images: (HTMLImageElement | null)[],
+  colors: string[],
+  zh: boolean,
+  th: ThemePalette,
+): void {
+  if (steps.length === 0) {
+    ctx.textAlign = 'center';
+    drawCornerMonogram(ctx, 389, 442, 1.9, th.muted);
+    ctx.fillStyle = th.ink;
+    ctx.font = `600 34px ${serif}`;
+    ctx.fillText(zh ? '这本小册子没有留存过程照片' : 'No process photos in this edition', W / 2, 618, innerW);
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 23px ${sans}`;
+    ctx.fillText(
+      zh ? '从选果到装杯，制作时会自动拍下每一步。' : 'Each step is photographed as you make a drink.',
+      W / 2, 676, innerW,
+    );
+    drawPalette(ctx, colors, 328, 766, 244, 14);
+    return;
+  }
+
+  // Pair exposures. An unpaired final photo gets the full last row.
+  const singleColumn = steps.length <= 2;
+  const rows = singleColumn ? steps.length : Math.ceil(steps.length / 2);
+  const rowH = Math.floor(990 / rows);
+  steps.forEach((step, i) => {
+    const wide = !singleColumn && i === steps.length - 1 && i % 2 === 0;
+    const x = inset + (singleColumn ? 0 : (i % 2) * 404);
+    const y = 172 + (singleColumn ? i : Math.floor(i / 2)) * rowH;
+    const img = images[i];
+    const aspect = img ? img.width / img.height : 16 / 9;
+    const w = singleColumn ? innerW : wide ? Math.max(340, Math.min(472, Math.round(274 * aspect))) : 380;
+    const h = wide ? 274 : Math.min(632, rowH - 128);
+    drawFrame(ctx, img, x, y, w, h, th);
+
+    const left = wide ? x + w + 28 : x;
+    const right = wide ? W - inset : x + w;
+    const labelY = wide ? y + 40 : y + h + 31;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 19px ${mono}`;
+    ctx.fillText(`0${i + 1}`, left, labelY);
+    ctx.textAlign = 'right';
+    ctx.fillText(step.timeStr, right, labelY, 84);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.ink;
+    ctx.font = `600 ${wide ? 36 : 26}px ${serif}`;
+    ctx.fillText(zh ? step.labelZh : step.labelEn, left + (wide ? 0 : 44), labelY + (wide ? 58 : 0), right - left - (wide ? 0 : 132));
+
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 ${wide ? 21 : 19}px ${sans}`;
+    const detail = zh ? step.detailZh : step.detailEn;
+    const detailY = wide ? labelY + 121 : labelY + (ctx.measureText(detail).width > w ? 47 : 35);
+    drawCaption(ctx, detail, left, detailY, right - left, wide ? 32 : 25);
+    if (wide) drawPalette(ctx, colors, left, y + 230, right - left, 13);
+  });
+}
+
+// A later page selection must win even when an earlier photo is still decoding.
+const currentRender = new WeakMap<HTMLCanvasElement, symbol>();
+
 export async function renderBookletPage(
   canvas: HTMLCanvasElement,
   opts: BookletOptions,
   pageIndex: 0 | 1 | 2 | 3,
 ): Promise<void> {
-  const W = 900;
-  const H = 1240;
+  const token = Symbol();
+  currentRender.set(canvas, token);
+  const { sim, steps } = opts;
+  const heroUrl = opts.heroSnapshot || steps.find((step) => step.step === 'pour')?.snapshotUrl || '';
+  const hero = pageIndex === 0 ? await loadImage(heroUrl) : null;
+  const fruitImages = pageIndex === 1 || (pageIndex === 0 && !hero)
+    ? await Promise.all(sim.resolvedFruits.map(({ entry }) => loadImage(thumbUrl(entry.id))))
+    : [];
+  const frames = pageIndex === 2 ? await Promise.all(steps.map((step) => loadImage(step.snapshotUrl))) : [];
+  if (currentRender.get(canvas) !== token) return;
+
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
   const zh = opts.locale === 'zh';
   const th = BOOKLET_THEMES[opts.theme ?? 'cream'];
-  const issueStr = `ISSUE NO.${String(opts.issueNo).padStart(3, '0')}`;
-  const dateStr = formatToday();
-  const title = opts.customTitle.trim() || (zh ? opts.sim.titleZh : opts.sim.titleEn);
+  const issue = `NO. ${String(opts.issueNo).padStart(3, '0')}`;
+  const date = new Date(opts.createdAt ?? Date.now());
+  const dateStr = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((v) => String(v).padStart(2, '0')).join('.');
+  const title = opts.customTitle.trim() || (zh ? sim.titleZh : sim.titleEn);
   const author = opts.author.trim() || (zh ? '街角调饮师' : 'Corner Barista');
-  const note =
-    opts.note.trim() ||
-    (zh ? '傍晚五点四十五，在街角慢慢调完这一杯。' : '17:45 at the corner shop — crafted unhurriedly in golden light.');
+  const note = opts.note.trim() || (zh ? sim.tastingNoteZh : sim.tastingNoteEn);
+  const texture = zh ? sim.texture.zh : sim.texture.en;
+  const base = zh ? sim.base.zh : sim.base.en;
+  const section = [
+    zh ? '街角手作小册子' : 'Craft journal',
+    zh ? '原料与风味' : 'Ingredients & flavor',
+    zh ? '制作过程' : 'Making the drink',
+    zh ? '配方分享' : 'Share the recipe',
+  ][pageIndex];
+  drawPageShell(ctx, th, `0${pageIndex + 1} / 04`, `COOL Corner    /    ${section}`);
 
   if (pageIndex === 0) {
-    // ==================== PAGE 1: COVER ====================
-    drawPageShell(ctx, W, H, th, '01 / 04', zh ? 'COOL Corner · 手作特调小册子' : 'COOL Corner · CRAFT PROCESS ZINE');
-
-    // Masthead
-    drawCornerMonogram(ctx, 56, 54, 0.54, th.ink);
-    ctx.fillStyle = th.ink;
+    drawCornerMonogram(ctx, 45, 38, 1.16, th.ink);
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = '600 26px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText('COOL Corner', 98, 71);
-
+    ctx.fillStyle = th.ink;
+    ctx.font = `700 45px ${serif}`;
+    ctx.fillText('COOL Corner', 116, 78);
     ctx.textAlign = 'right';
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 13px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText(`${issueStr} · ${dateStr}`, W - 58, 71);
-
-    // Subtle masthead hairline
-    ctx.strokeStyle = th.line;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(58, 104);
-    ctx.lineTo(W - 58, 104);
-    ctx.stroke();
-
-    // Hero 3D Sunset Frame
-    const px = 58;
-    const py = 126;
-    const pw = W - 116;
-    const ph = 536;
-    ctx.save();
-    drawRoundedRect(ctx, px, py, pw, ph, 10);
-    ctx.clip();
-    ctx.fillStyle = th.photoBg;
-    ctx.fillRect(px, py, pw, ph);
-    const heroImg = await loadImage(opts.heroSnapshot);
-    if (heroImg) drawCoverImage(ctx, heroImg, px, py, pw, ph);
-    ctx.restore();
-    ctx.strokeStyle = th.line;
-    ctx.lineWidth = 1.5;
-    drawRoundedRect(ctx, px, py, pw, ph, 10);
-    ctx.stroke();
-
-    // 4-Color Tasting Palette Strip directly beneath the photo
-    const swY = py + ph + 24;
-    const swW = pw / opts.sim.colors.length;
-    opts.sim.colors.forEach((col, i) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(px + i * swW, swY, swW - (i < opts.sim.colors.length - 1 ? 4 : 0), 14);
-    });
-
-    // Editorial Cover Title & Subtitle
-    ctx.textAlign = 'left';
-    ctx.fillStyle = th.muted;
-    ctx.font = '500 13px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-    ctx.fillText(
-      zh
-        ? `第 ${opts.issueNo} 辑  ·  ${opts.steps.length} 帧手作记录  ·  456 水果植物志`
-        : `EDITION ${opts.issueNo}  ·  ${opts.steps.length} PROCESS FRAMES  ·  456 FRUIT ATLAS`,
-      px,
-      swY + 46,
-    );
-
-    ctx.fillStyle = th.ink;
-    ctx.font = '700 50px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(title, px, swY + 104, pw);
-
-    // Mood quote preview
+    ctx.font = `500 21px ${mono}`;
+    ctx.fillText(issue, W - inset, 62);
     ctx.fillStyle = th.sub;
-    ctx.font = 'italic 20px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(`“${note}”`, px, swY + 168, pw);
+    ctx.font = `400 18px ${mono}`;
+    ctx.fillText(dateStr, W - inset, 94);
 
-    // Subtle divider & author colophon
-    ctx.strokeStyle = th.line;
-    ctx.beginPath();
-    ctx.moveTo(px, H - 156);
-    ctx.lineTo(W - 58, H - 156);
-    ctx.stroke();
+    if (hero) {
+      drawFrame(ctx, hero, inset, 126, innerW, 640, th);
+    } else {
+      // Older albums and shared recipes have no private photos. Illustrate
+      // them with the actual fruit selections, never an unrelated kitchen.
+      ctx.fillStyle = th.chipBg;
+      ctx.fillRect(inset, 126, innerW, 640);
+      const size = Math.min(280, Math.floor((innerW - 96) / fruitImages.length) - 20);
+      fruitImages.forEach((img, i) => {
+        const x = W / 2 + (i - fruitImages.length / 2) * (size + 20) + 10;
+        drawFrame(ctx, img, x, 446 - size / 2, size, size, th);
+      });
+      ctx.textAlign = 'center';
+      ctx.fillStyle = th.sub;
+      ctx.font = `600 24px ${serif}`;
+      ctx.fillText(zh ? '配方图鉴' : 'Recipe portrait', W / 2, 666);
+    }
+    drawPalette(ctx, sim.colors, inset, 776, innerW, 15);
 
-    ctx.fillStyle = th.muted;
-    ctx.font = '500 13px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-    ctx.fillText(zh ? '手作出品 / CRAFTED BY' : 'CRAFTED BY', px, H - 122);
-    ctx.fillStyle = th.ink;
-    ctx.font = '600 22px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(author, px, H - 92);
-
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 22px ${sans}`;
+    ctx.fillText(`${base}   /   ${texture}`, inset, 835, 548);
     ctx.textAlign = 'right';
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText(`${zh ? opts.sim.texture.zh : opts.sim.texture.en.toUpperCase()} · ${zh ? BASE_LIQUIDS[opts.config.base].zh : BASE_LIQUIDS[opts.config.base].en.toUpperCase()}`, W - 58, H - 92);
+    ctx.font = `500 19px ${mono}`;
+    const count = zh ? `${steps.length} 帧手作记录` : `${steps.length} FRAME${steps.length === 1 ? '' : 'S'}`;
+    ctx.fillText(steps.length ? count : zh ? '配方记录' : 'RECIPE', W - inset, 835);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.ink;
+    ctx.font = `700 54px ${serif}`;
+    drawCaption(ctx, title, inset, 925, innerW, 62);
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 24px ${serif}`;
+    drawCaption(ctx, `“${note}”`, inset, 1031, innerW, 35);
+    ctx.fillStyle = th.line;
+    ctx.fillRect(inset, 1091, innerW, 2);
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 19px ${sans}`;
+    ctx.fillText(zh ? '手作出品    /    CRAFTED BY' : 'CRAFTED BY', inset, 1130);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = th.ink;
+    ctx.font = `600 24px ${serif}`;
+    ctx.fillText(author, W - inset, 1130, 495);
     return;
   }
 
-  if (pageIndex === 1) {
-    // ==================== PAGE 2: BOTANICALS & TASTING NOTES ====================
-    drawPageShell(ctx, W, H, th, '02 / 04', zh ? '01 · 原料植物志与风味档案' : '01 · BOTANICALS & TASTING PROFILE');
-
+  if (pageIndex === 1 || pageIndex === 2) {
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 13px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText('CHAPTER 01 · SPECIMENS & PALATE', 58, 74);
-
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 18px ${mono}`;
+    ctx.fillText(pageIndex === 1 ? '01   /   TASTING NOTES' : '02   /   FROM CRATE TO GLASS', inset, 74);
     ctx.fillStyle = th.ink;
-    ctx.font = '700 34px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(zh ? '原料植物志' : 'Botanical Ingredients', 58, 118);
+    ctx.font = `700 42px ${serif}`;
+    ctx.fillText(section, inset, 123);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = th.sub;
+    ctx.font = `500 19px ${mono}`;
+    ctx.fillText(issue, W - inset, 122);
+  }
 
-    // Fruit specimen cards (up to 3 distinct fruits)
-    const fruitMap = new Map(opts.atlas.fruits.map((f) => [f.id, f]));
-    const famMap = new Map(opts.atlas.groups.map((g) => [g.id, g]));
-    const thumbs = await Promise.all(opts.config.fruits.map((sel) => loadImage(thumbUrl(sel.id))));
-
-    let curY = 166;
-    opts.config.fruits.slice(0, 3).forEach((sel, idx) => {
-      const f = fruitMap.get(sel.id);
-      const fam = f ? famMap.get(f.family) : null;
-      const cardH = 112;
-      ctx.fillStyle = th.chipBg;
-      drawRoundedRect(ctx, 58, curY, W - 116, cardH, 10);
-      ctx.fill();
-
-      const img = thumbs[idx];
-      if (img) {
-        ctx.save();
-        drawRoundedRect(ctx, 74, curY + 14, 84, 84, 8);
-        ctx.clip();
-        drawCoverImage(ctx, img, 74, curY + 14, 84, 84);
-        ctx.restore();
-      }
-
+  if (pageIndex === 1) {
+    const rowH = Math.floor(390 / sim.resolvedFruits.length);
+    const size = Math.min(235, rowH - 18);
+    sim.resolvedFruits.forEach(({ entry, family, share }, i) => {
+      const cy = 164 + rowH * (i + 0.5);
+      const left = inset + size + 25;
+      const textW = W - inset - left - 125;
+      drawFrame(ctx, fruitImages[i], inset, cy - size / 2, size, size, th);
       ctx.textAlign = 'left';
       ctx.fillStyle = th.ink;
-      ctx.font = '600 22px "Fraunces", "Noto Serif SC", Georgia, serif';
-      const displayName = f ? `${zh ? fam?.zh ?? f.family : fam?.en ?? f.family} · ${f.name}` : sel.id;
-      ctx.fillText(displayName, 178, curY + 38, 520);
+      ctx.font = `600 27px ${serif}`;
+      ctx.fillText(zh ? family.zh : family.en, left, cy - 31, textW);
+      ctx.fillStyle = th.sub;
+      ctx.font = `500 20px ${sans}`;
+      ctx.fillText(entry.name, left, cy + 4, textW);
+      ctx.font = 'italic 19px Georgia, serif';
+      // The catalog appends Chinese sourcing notes to some Latin names.
+      const botanicalName = family.scientific.split('；')[0]
+        .replace(/（.*?）/g, '').replace(/、/g, ', ').replace(/\s*与\s*/g, ' / ').replace(/\s*\p{Script=Han}.*$/u, '');
+      ctx.fillText(botanicalName, left, cy + 35, textW);
 
-      ctx.fillStyle = th.muted;
-      ctx.font = 'italic 15px Georgia, serif';
-      ctx.fillText(fam?.scientific ?? 'Botanical Cultivar', 178, curY + 66, 480);
-
-      if (f?.note) {
-        ctx.fillStyle = th.sub;
-        ctx.font = '400 14px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-        ctx.fillText(f.note, 178, curY + 90, 560);
-      }
-
-      // Ratio tag on right
       ctx.textAlign = 'right';
       ctx.fillStyle = th.ink;
-      ctx.font = '600 15px "Silkscreen", ui-monospace, monospace';
-      ctx.fillText(`${Math.round(100 * sel.parts / opts.config.fruits.reduce((n,f)=>n+f.parts,0))}%`, W - 78, curY + 42);
-
-      // Swatches
-      const swColors = [...(f?.skin.slice(0, 1) ?? []), ...(f?.flesh.slice(0, 2) ?? [])];
-      swColors.forEach((sc, si) => {
-        ctx.fillStyle = sc;
-        ctx.beginPath();
-        ctx.arc(W - 84 - si * 22, curY + 80, 7, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      curY += cardH + 16;
+      ctx.font = `500 26px ${mono}`;
+      ctx.fillText(`${Math.round(share * 100)}%`, W - inset, cy - 19);
+      drawPalette(ctx, [entry.skin[0], ...entry.flesh.slice(0, 2)], W - inset - 98, cy + 14, 98, 25);
     });
-
-    // Lower split: Left = Base + Texture + Barista Note; Right = 5-Axis Flavor Radar
-    const splitY = Math.max(curY + 26, 560);
-    ctx.strokeStyle = th.line;
-    ctx.beginPath();
-    ctx.moveTo(58, splitY - 16);
-    ctx.lineTo(W - 58, splitY - 16);
-    ctx.stroke();
-
-    const baseInfo = BASE_LIQUIDS[opts.config.base];
-    const texText = zh ? opts.sim.texture.zh : opts.sim.texture.en;
+    ctx.fillStyle = th.line;
+    ctx.fillRect(inset, 571, innerW, 2);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText(zh ? '基底与质地 / FORMULA' : 'BASE & TEXTURE', 58, splitY + 18);
-
-    ctx.fillStyle = baseInfo.color;
+    ctx.fillStyle = th.sub;
+    ctx.font = `600 21px ${sans}`;
+    ctx.fillText(zh ? '基底与口感' : 'Base & texture', inset, 638);
+    ctx.fillStyle = sim.base.color;
     ctx.beginPath();
-    ctx.arc(72, splitY + 62, 12, 0, Math.PI * 2);
+    ctx.arc(72, 690, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = th.line;
     ctx.stroke();
-
     ctx.fillStyle = th.ink;
-    ctx.font = '600 22px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(zh ? `${baseInfo.zh}基底 · ${texText}` : `${baseInfo.en} · ${texText}`, 98, splitY + 62);
-
+    ctx.font = `600 32px ${serif}`;
+    ctx.fillText(base, 104, 690, 316);
+    ctx.font = `600 29px ${serif}`;
+    ctx.fillText(texture, inset, 740, 365);
     ctx.fillStyle = th.sub;
-    ctx.font = '400 15px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-    ctx.fillText(
-      zh
-        ? `冰量 ${opts.config.ice}%  ·  搅打细度 ${opts.config.blend}%  ·  甜度 ${opts.sim.flavor.sweet}`
-        : `Ice ${opts.config.ice}%  ·  Blend ${opts.config.blend}%  ·  Sweetness ${opts.sim.flavor.sweet}`,
-      58,
-      splitY + 104,
-    );
+    ctx.font = `500 21px ${sans}`;
+    ctx.fillText(zh ? `冰量  ${sim.config.ice}%` : `Ice  ${sim.config.ice}%`, inset, 807);
+    ctx.fillText(zh ? `搅打  ${sim.config.blend}%` : `Blend  ${sim.config.blend}%`, inset + 179, 807);
+    ctx.fillText(zh ? `甜度  ${sim.flavor.sweet}` : `Sweetness  ${sim.flavor.sweet}`, inset, 853);
+    ctx.fillText(zh ? `果酸  ${sim.flavor.tart}` : `Tartness  ${sim.flavor.tart}`, inset + 179, 853);
+    drawFlavorRadar(ctx, 637, 755, 140, sim, zh, th);
 
-    // Barista handwritten-style note box
     ctx.fillStyle = th.chipBg;
-    drawRoundedRect(ctx, 58, splitY + 148, 380, 178, 10);
-    ctx.fill();
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText(zh ? '今日手记 · BARISTA NOTE' : 'BARISTA JOURNAL NOTE', 78, splitY + 178);
-
+    ctx.fillRect(inset, 958, innerW, 177);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = th.sub;
+    ctx.font = `600 19px ${sans}`;
+    ctx.fillText(zh ? '今日手记   /   JOURNAL' : 'JOURNAL', inset + 25, 995);
     ctx.fillStyle = th.ink;
-    ctx.font = 'italic 19px "Fraunces", "Noto Serif SC", Georgia, serif';
-    wrapCanvasText(ctx, `“${note}”`, 78, splitY + 216, 340, 30, 3);
-
-    // 5-Axis Flavor Radar on right
-    drawFlavorRadar(ctx, 648, splitY + 165, 134, opts.sim, zh, th);
+    ctx.font = `500 24px ${serif}`;
+    drawCaption(ctx, `“${note}”`, inset + 25, 1067, innerW - 50, 37);
     return;
   }
 
   if (pageIndex === 2) {
-    // ==================== PAGE 3: MAKING-OF PROCESS CONTACT SHEET ====================
-    drawPageShell(ctx, W, H, th, '03 / 04', zh ? '02 · 制作过程实拍手账' : '02 · MAKING-OF CONTACT SHEET');
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = th.muted;
-    ctx.font = '400 13px "Silkscreen", ui-monospace, monospace';
-    ctx.fillText('CHAPTER 02 · FROM CRATE TO GLASS', 58, 74);
-
-    ctx.fillStyle = th.ink;
-    ctx.font = '700 34px "Fraunces", "Noto Serif SC", Georgia, serif';
-    ctx.fillText(zh ? '制作过程手账' : 'Making-Of Contact Sheet', 58, 118);
-
-    const steps = opts.steps.slice(0, 6);
-    const stepImgs = await Promise.all(steps.map((s) => loadImage(s.snapshotUrl)));
-
-    if (steps.length === 0) {
-      // Gentle artistic empty state before crafting begins
-      ctx.fillStyle = th.chipBg;
-      drawRoundedRect(ctx, 58, 180, W - 116, 780, 12);
-      ctx.fill();
-      ctx.textAlign = 'center';
-      ctx.fillStyle = th.ink;
-      ctx.font = '600 26px "Fraunces", "Noto Serif SC", Georgia, serif';
-      ctx.fillText(
-        zh ? '去吧台挑选一颗水果，小册子会自动记录每一步' : 'Pick a fruit at the bar — every step is captured here',
-        W / 2,
-        540,
-      );
-      ctx.fillStyle = th.muted;
-      ctx.font = '400 16px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-      ctx.fillText(
-        zh ? '选果 · 净洗 · 切块 · 搅打 · 装杯  都会留成真实 3D 底片' : 'Harvest · Rinse · Slice · Blend · Pour — saved automatically as 3D stills',
-        W / 2,
-        586,
-      );
-      return;
-    }
-
-    // 2-column 35mm film contact sheet layout!
-    const cols = 2;
-    const gapX = 28;
-    const gapY = 30;
-    const cardW = (W - 116 - gapX) / cols;
-    const rows = Math.min(3, Math.ceil(steps.length / cols));
-    const cardH = rows <= 2 ? 420 : 292;
-    const photoH = rows <= 2 ? 316 : 206;
-
-    steps.forEach((st, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = 58 + col * (cardW + gapX);
-      const y = 166 + row * (cardH + gapY);
-
-      // Tactile archival mat card
-      ctx.fillStyle = th.chipBg;
-      drawRoundedRect(ctx, x, y, cardW, cardH, 8);
-      ctx.fill();
-      ctx.strokeStyle = th.line;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      // Candid 3D snapshot frame
-      const fx = x + 14;
-      const fy = y + 14;
-      const fw = cardW - 28;
-      ctx.save();
-      drawRoundedRect(ctx, fx, fy, fw, photoH, 5);
-      ctx.clip();
-      ctx.fillStyle = th.photoBg;
-      ctx.fillRect(fx, fy, fw, photoH);
-      const img = stepImgs[idx];
-      if (img) drawCoverImage(ctx, img, fx, fy, fw, photoH);
-      ctx.restore();
-
-      // Step frame number + timestamp
-      ctx.textAlign = 'left';
-      ctx.fillStyle = th.muted;
-      ctx.font = '400 11px "Silkscreen", ui-monospace, monospace';
-      ctx.fillText(`STEP 0${idx + 1}`, fx, fy + photoH + 24);
-
-      ctx.textAlign = 'right';
-      ctx.fillText(st.timeStr, fx + fw, fy + photoH + 24);
-
-      // Step caption
-      ctx.textAlign = 'left';
-      ctx.fillStyle = th.ink;
-      ctx.font = '600 19px "Fraunces", "Noto Serif SC", Georgia, serif';
-      ctx.fillText(zh ? st.labelZh : st.labelEn, fx, fy + photoH + 52, fw);
-
-      ctx.fillStyle = th.sub;
-      ctx.font = '400 13.5px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-      ctx.fillText(zh ? st.detailZh : st.detailEn, fx, fy + photoH + 76, fw);
-    });
+    drawContactSheet(ctx, steps, frames, sim.colors, zh, th);
     return;
   }
 
-  // ==================== PAGE 4: BACK COVER & QR COLOPHON ====================
-  drawPageShell(ctx, W, H, th, '04 / 04', zh ? '03 · 封底与 3D 复刻印章' : '03 · COLOPHON & 3D REPLAY STAMP');
-
-  // Centered minimal monogram + title echo
-  drawCornerMonogram(ctx, W / 2 - 24, 130, 0.78, th.ink);
-
+  drawCornerMonogram(ctx, W / 2 - 49, 64, 1.5, th.ink);
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   ctx.fillStyle = th.ink;
-  ctx.font = '600 32px "Fraunces", "Noto Serif SC", Georgia, serif';
-  ctx.fillText('COOL Corner', W / 2, 212);
-
-  ctx.fillStyle = th.muted;
-  ctx.font = '400 12px "Silkscreen", ui-monospace, monospace';
-  ctx.fillText('VOXEL COLD WORKSHOP · ARCHIVAL EDITION', W / 2, 244);
-
-  // Decorative 4-color palette ribbon centered
-  const ribW = 240;
-  const segW = ribW / opts.sim.colors.length;
-  opts.sim.colors.forEach((col, i) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(W / 2 - ribW / 2 + i * segW, 286, segW - 2, 10);
-  });
-
-  // Edition summary block
-  ctx.fillStyle = th.ink;
-  ctx.font = '700 34px "Fraunces", "Noto Serif SC", Georgia, serif';
-  ctx.fillText(title, W / 2, 368, W - 180);
-
+  ctx.font = `600 42px ${serif}`;
+  ctx.fillText('COOL Corner', W / 2, 180);
   ctx.fillStyle = th.sub;
-  ctx.font = 'italic 20px "Fraunces", "Noto Serif SC", Georgia, serif';
-  ctx.fillText(`“${note}”`, W / 2, 422, W - 200);
+  ctx.font = `500 19px ${mono}`;
+  ctx.fillText(`${issue}    /    ${dateStr}`, W / 2, 230);
+  drawPalette(ctx, sim.colors, 330, 268, 240, 12);
 
-  ctx.fillStyle = th.muted;
-  ctx.font = '500 14px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-  ctx.fillText(`${issueStr}  ·  ${dateStr}  ·  ${author}`, W / 2, 470);
-
-  // Real scannable QR code centered cleanly
-  const qrSize = 236;
-  const qrX = (W - qrSize) / 2;
-  const qrY = 556;
-  drawQrBlock(ctx, qrX, qrY, qrSize, buildCompactQrUrl(opts.config, opts.atlas));
-
-  ctx.textAlign = 'center';
   ctx.fillStyle = th.ink;
-  ctx.font = '600 18px "Fraunces", "Noto Serif SC", Georgia, serif';
-  ctx.fillText(
-    zh ? '扫码打开 3D 街角工坊 · 复刻这本小册子的特调' : 'Scan to open COOL Corner in 3D & replay this recipe',
-    W / 2,
-    qrY + qrSize + 52,
-  );
-  ctx.fillStyle = th.muted;
-  ctx.font = '400 13px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
-  ctx.fillText('furinaaa-cancan.github.io/voxel-cold-workshop', W / 2, qrY + qrSize + 84);
+  ctx.font = `700 40px ${serif}`;
+  drawCaption(ctx, title, W / 2, 353, innerW - 42, 50);
+  ctx.fillStyle = th.sub;
+  ctx.font = `500 23px ${serif}`;
+  drawCaption(ctx, `“${note}”`, W / 2, 448, innerW - 42, 33);
+  ctx.font = `500 20px ${sans}`;
+  ctx.fillText(zh ? `${author}  手作` : `Crafted by ${author}`, W / 2, 513, innerW);
 
-  // Archival colophon note at bottom
-  ctx.strokeStyle = th.line;
-  ctx.beginPath();
-  ctx.moveTo(220, H - 188);
-  ctx.lineTo(W - 220, H - 188);
-  ctx.stroke();
-
-  ctx.fillStyle = th.muted;
-  ctx.font = '400 13px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
+  const url = buildCompactQrUrl(sim.config, opts.atlas);
+  const hasQr = drawQrBlock(ctx, W / 2, 745, url);
+  ctx.fillStyle = th.ink;
+  ctx.font = `600 26px ${serif}`;
   ctx.fillText(
-    zh
-      ? '由 COOL Corner 治愈调饮工坊自动装订 · 456 款体素水果图鉴'
-      : 'Bound automatically by COOL Corner · Powered by 456 Voxel Fruits',
-    W / 2,
-    H - 144,
+    hasQr
+      ? zh ? '扫码打开街角工坊，复刻这一杯' : 'Scan to make this drink at COOL Corner'
+      : zh ? '用配方链接复刻这一杯' : 'Open the recipe link to make this drink',
+    W / 2, 993, innerW,
   );
+  ctx.fillStyle = th.sub;
+  ctx.font = `500 18px ${sans}`;
+  drawCaption(ctx, hasQr ? url.split('?')[0].replace('https://', '') : url, W / 2, 1048, innerW - 40, 27);
 }
 
-/**
- * Stitches all 4 spreads vertically into one crisp 900x4960 (or compact 900x3640)
- * museum-grade long-scroll Zine PNG ready for WeChat / Xiaohongshu / X sharing!
- */
+/** Four 900 × 1240 pages separated by three 24px gutters. */
 export async function renderFullBookletScroll(opts: BookletOptions): Promise<HTMLCanvasElement> {
-  const pageW = 900;
-  const pageH = 1240;
   const gap = 24;
-  const totalH = pageH * 4 + gap * 3;
+  const totalH = H * 4 + gap * 3;
 
   const out = document.createElement('canvas');
-  out.width = pageW;
+  out.width = W;
   out.height = totalH;
   const outCtx = out.getContext('2d')!;
   const th = BOOKLET_THEMES[opts.theme ?? 'cream'];
   outCtx.fillStyle = th.bg;
-  outCtx.fillRect(0, 0, pageW, totalH);
+  outCtx.fillRect(0, 0, W, totalH);
 
   const tmp = document.createElement('canvas');
   for (const idx of [0, 1, 2, 3] as const) {
     await renderBookletPage(tmp, opts, idx);
-    outCtx.drawImage(tmp, 0, idx * (pageH + gap));
+    outCtx.drawImage(tmp, 0, idx * (H + gap));
   }
   return out;
-}
-
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxW: number,
-  lineH: number,
-  maxLines: number,
-): void {
-  const chars = [...text];
-  let line = '';
-  let lineCount = 0;
-  for (let i = 0; i < chars.length; i++) {
-    const test = line + chars[i];
-    if (ctx.measureText(test).width > maxW && line.length > 0) {
-      ctx.fillText(line, x, y + lineCount * lineH);
-      line = chars[i]!;
-      lineCount++;
-      if (lineCount >= maxLines - 1) break;
-    } else {
-      line = test;
-    }
-  }
-  if (line && lineCount < maxLines) {
-    ctx.fillText(line, x, y + lineCount * lineH, maxW);
-  }
 }

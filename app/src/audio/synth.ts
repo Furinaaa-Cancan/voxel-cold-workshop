@@ -19,10 +19,15 @@ export class WorkbenchSynth {
   private fountainGain: GainNode | null = null;
   private fountainSource: AudioBufferSourceNode | null = null;
 
-  private lastChopAt = -1;
-  private lastServedAt = -1;
   private bgmTimer = 1.2;
   private bgmChordIdx = 0;
+
+  // Build the silent graph while the kitchen loads. Opening the device
+  // synchronously from the first click can stall the camera transition.
+  prepare():void {
+    this.ensureContext();
+    if(this.ctx?.state==='running') void this.ctx.suspend().catch(()=>{});
+  }
 
   setEnabled(on: boolean): void {
     this.enabled = on;
@@ -35,7 +40,7 @@ export class WorkbenchSynth {
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return this.enabled && this.ctx?.state==='running';
   }
 
   private ensureContext(): void {
@@ -118,12 +123,12 @@ export class WorkbenchSynth {
     }
   }
 
-  update(t: number, running: boolean, motorLevel: number, blendIntensity: number): void {
+  update(motorLevel: number, blendIntensity: number, water: string | null, flowStrength = 1): void {
     if (!this.enabled || !this.ctx || !this.motorGain || !this.motorOsc || !this.motorSub || !this.waterGain || !this.waterFilter) {
       return;
     }
     const now = this.ctx.currentTime;
-    if (!running) {
+    if (!motorLevel && !water) {
       this.motorGain.gain.setTargetAtTime(0, now, 0.06);
       this.waterGain.gain.setTargetAtTime(0, now, 0.06);
       return;
@@ -136,48 +141,136 @@ export class WorkbenchSynth {
     this.motorSub.frequency.setTargetAtTime((124 + 68 * motorLevel) * speedFactor, now, 0.05);
     this.motorGain.gain.setTargetAtTime(mVol, now, 0.05);
 
-    // 2. Water rinse (1.45..3.95) & Milk/Shake pour (15.5..19.2 and 27.6..29.6)
-    const rinsing = t >= 1.45 && t <= 3.95 ? Math.sin(((t - 1.45) / 2.5) * Math.PI) : 0;
-    const milkPour = t >= 15.6 && t <= 19.0 ? 0.65 : 0;
-    const shakePour = t >= 27.6 && t <= 29.7 ? 0.85 : 0;
-    const fluidVol = Math.max(rinsing * 0.032, milkPour * 0.022, shakePour * 0.028);
-
-    const freq = shakePour > 0 ? 740 : milkPour > 0 ? 960 : 1650;
-    this.waterFilter.frequency.setTargetAtTime(freq, now, 0.08);
-    this.waterGain.gain.setTargetAtTime(fluidVol, now, 0.06);
-
-    // 3. Crisp chop pulse when knife slices down (~6.05s)
-    if (t >= 5.95 && t <= 6.25 && Math.abs(t - this.lastChopAt) > 1.5) {
-      this.lastChopAt = t;
-      this.playChop();
-    }
-
-    // 4. Warm chime when cup finishes (~35.5s)
-    if (t >= 35.4 && t <= 35.85 && Math.abs(t - this.lastServedAt) > 2.0) {
-      this.lastServedAt = t;
-      this.playServeChime();
-    }
+    const frequency = water==='rinse' ? 1650 : water==='milk' ? 960 : 740;
+    const gain = water==='rinse' ? .032 : water==='milk' ? .018 : water==='pour' ? .026 : 0;
+    const flow = Number.isFinite(flowStrength) ? Math.max(0, Math.min(1, flowStrength)) : 0;
+    this.waterFilter.frequency.setTargetAtTime(frequency * (0.65 + 0.35 * flow), now, .08);
+    this.waterGain.gain.setTargetAtTime(gain * flow, now, .06);
   }
 
-  playKnifeContact(material:'fruit'|'wood', strength:number):void {
-    if(!this.enabled) return;
+  playFruitDrop(strength: number): void {
+    if (!this.enabled || !this.ctx || !this.noiseBuffer || !Number.isFinite(strength) || strength <= 0) return;
+    const ctx = this.ctx, now = ctx.currentTime;
+    const force = Math.min(1, strength);
+    const pitch = 0.92 + Math.random() * 0.16;
+
+    // Soft pulp contact, then a brief resonance inside the hollow jug.
+    const pulp = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), tap = ctx.createGain();
+    pulp.buffer = this.noiseBuffer;
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime((1100 + 650 * force) * pitch, now);
+    filter.frequency.exponentialRampToValueAtTime(540, now + 0.036);
+    tap.gain.setValueAtTime(0, now);
+    tap.gain.linearRampToValueAtTime(0.095 * force, now + 0.002);
+    tap.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+    pulp.connect(filter).connect(tap).connect(ctx.destination);
+    pulp.start(now, Math.random() * (this.noiseBuffer.duration - 0.04), 0.04);
+
+    const jug = ctx.createOscillator(), ring = ctx.createGain();
+    jug.frequency.setValueAtTime((380 + 70 * force) * pitch, now);
+    jug.frequency.exponentialRampToValueAtTime(215 * pitch, now + 0.026);
+    ring.gain.setValueAtTime(0, now);
+    ring.gain.linearRampToValueAtTime(0.038 * force, now + 0.004);
+    ring.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
+    jug.connect(ring).connect(ctx.destination);
+    jug.start(now);
+    jug.stop(now + 0.105);
+  }
+
+  playPageTurn():void {
+    if(!this.enabled || !this.ctx || !this.noiseBuffer) return;
+    const ctx=this.ctx, start=ctx.currentTime;
+    const paper=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),level=ctx.createGain();
+    paper.buffer=this.noiseBuffer;
+    filter.type='bandpass';filter.frequency.setValueAtTime(1500,start);
+    filter.frequency.exponentialRampToValueAtTime(4800,start+.19);
+    level.gain.setValueAtTime(0,start);
+    level.gain.linearRampToValueAtTime(.048,start+.055);
+    level.gain.linearRampToValueAtTime(.018,start+.11);
+    level.gain.linearRampToValueAtTime(.035,start+.15);
+    level.gain.linearRampToValueAtTime(0,start+.26);
+    paper.connect(filter).connect(level).connect(ctx.destination);
+    paper.start(start,0,.26);
+  }
+
+  playKnifeContact(material: 'fruit' | 'wood' | 'peel' | 'draw' | 'scrape' | 'plate', strength: number): void {
+    if (!this.enabled || !Number.isFinite(strength) || strength <= 0) return;
     this.ensureContext();
-    const ctx=this.ctx;
-    if(!ctx) return;
-    const wood=material==='wood';
-    const duration=wood?.085:.055;
-    const audio=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate);
-    const data=audio.getChannelData(0);
-    for(let i=0;i<data.length;i++) {
-      const t=i/ctx.sampleRate;
-      const noise=(Math.random()*2-1)*Math.exp(-t*(wood?260:90));
-      const ring=wood?Math.sin(t*2*Math.PI*195)*Math.exp(-t*44)+.32*Math.sin(t*2*Math.PI*485)*Math.exp(-t*75):0;
-      data[i]=(noise*.52+ring)*(.08+.16*strength);
+    const ctx = this.ctx;
+    const noise = this.noiseBuffer;
+    if (!ctx || !noise) return;
+    const now = ctx.currentTime;
+    const force = Math.min(1, strength);
+    const volume = 0.2 + 0.8 * force;
+    const pitch = 0.97 + Math.random() * 0.06;
+
+    // Reuse the noise bed. A fresh offset and a small shared pitch shift vary each stroke.
+    const layer = (
+      kind: 'noise' | 'tone', fromHz: number, toHz: number, level: number,
+      attackMs: number, lengthMs: number, delayMs = 0,
+    ) => {
+      const start = now + delayMs / 1000;
+      const end = start + lengthMs / 1000;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(level * volume, start + attackMs / 1000);
+      // Friction strokes arrive about 90 ms apart. Let their edges crossfade.
+      if (kind === 'noise' && (material === 'draw' || material === 'scrape')) {
+        gain.gain.linearRampToValueAtTime(0, end);
+      } else {
+        gain.gain.exponentialRampToValueAtTime(level * volume * 0.002, end);
+      }
+      gain.connect(ctx.destination);
+      if (kind === 'noise') {
+        const source = ctx.createBufferSource();
+        source.buffer = noise;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.Q.value = 3;
+        filter.frequency.setValueAtTime(fromHz * pitch, start);
+        filter.frequency.exponentialRampToValueAtTime(toHz * pitch, end);
+        source.connect(filter).connect(gain);
+        source.start(start, Math.random() * (noise.duration - lengthMs / 1000), lengthMs / 1000);
+      } else {
+        const osc = ctx.createOscillator();
+        osc.frequency.setValueAtTime(fromHz * pitch, start);
+        // Most of a damped pulse is heard early, especially the rising wet pop.
+        osc.frequency.exponentialRampToValueAtTime(toHz * pitch, start + (end - start) * 0.32);
+        osc.connect(gain);
+        osc.start(start);
+        osc.stop(end);
+      }
+    };
+
+    switch (material) {
+      case 'fruit':
+        layer('noise', 780 + 500 * force, 340, 0.105, 4, 80);
+        layer('tone', 245 + 70 * force, 105, 0.048, 3, 74);
+        break;
+      case 'peel':
+        // Two staggered cracks as tension releases across the skin.
+        layer('noise', 2780 + 940 * force, 1800, 0.22, 0.7, 24);
+        layer('noise', 2300, 720, 0.135, 1, 36, 14 - 6 * force);
+        break;
+      case 'draw':
+        layer('noise', 1350 + 840 * force, 840, 0.058, 14, 108);
+        layer('tone', 410 + 120 * force, 1260, 0.022, 2, 35, 13 + Math.random() * 28);
+        break;
+      case 'wood':
+        layer('noise', 1420 + 980 * force, 850, 0.175, 0.8, 24);
+        layer('tone', 196, 182, 0.107, 1, 115);
+        layer('tone', 478, 466, 0.05, 1, 62);
+        break;
+      case 'scrape':
+        layer('noise', 710 + 360 * force, 450, 0.077, 12, 110);
+        layer('noise', 1250, 650, 0.044, 4, 32, 32 + Math.random() * 26);
+        break;
+      case 'plate':
+        layer('noise', 1200 + 600 * force, 620, 0.105, 2, 42);
+        layer('tone', 1340, 1340, 0.045, 1, 160);
+        layer('tone', 2280, 2280, 0.017, 1, 78);
+        break;
     }
-    const source=ctx.createBufferSource();source.buffer=audio;
-    const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=wood?1800:3300;
-    source.connect(filter);filter.connect(ctx.destination);source.start();
-    source.onended=()=>{source.disconnect();filter.disconnect();};
   }
 
   playSlice(comboIndex = 0): void {
@@ -369,10 +462,6 @@ export class WorkbenchSynth {
       osc.start(now + idx * 0.065);
       osc.stop(now + idx * 0.065 + 0.38);
     });
-  }
-
-  private playChop(): void {
-    this.playSlice(0);
   }
 
   playServeChime(): void {

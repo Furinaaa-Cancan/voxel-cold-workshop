@@ -1,4 +1,6 @@
 import { kitchenKnife } from './ui/kitchenKnife.js';
+import { handcraft } from './ui/handcraft.js';
+import { bookletReader } from './ui/bookletReader.js';
 import './style.css';
 
 import { loadAtlasIndex, searchFruits, thumbUrl } from './catalog/atlas.js';
@@ -9,6 +11,8 @@ import {
   renderBookletPage,
   renderFullBookletScroll,
   saveBookletRecord,
+  saveBookletPhotos,
+  loadBookletPhotos,
   type BookletTheme,
   type CraftStepKind,
   type ProcessStepPhoto,
@@ -90,7 +94,6 @@ async function boot(): Promise<void> {
   let onTitleScreen = !sharedMix;
   let photoMode = false;
   let bookletTheme: BookletTheme = 'cream';
-  let activePage: 0 | 1 | 2 | 3 = 0;
   let savedBooklets: SavedBookletRecord[] = loadSavedBooklets();
   let issueCount = Math.max(1, saved.served + 1, savedBooklets.length + 1);
   // Real-time automatic making-of film roll capturing candid 3D frames as you craft!
@@ -100,13 +103,21 @@ async function boot(): Promise<void> {
     sim: SimulationResult;
     heroSnapshot: string;
     steps: ProcessStepPhoto[];
+    createdAt?:number;
+    record?:SavedBookletRecord;
   } | null = null;
+  let latestBook: {record:SavedBookletRecord;heroSnapshot:string;steps:ProcessStepPhoto[]}|null=null;
+  let galleryRequest=0;
 
   const synth = new WorkbenchSynth();
+  const reader=bookletReader(el('postcard-canvas'),currentBookletOptions,()=>synth.playPageTurn());
+  synth.prepare();
   let soundOn = true;
   const unlockAudio = () => {
     if (soundOn && !synth.isEnabled()) synth.setEnabled(true);
   };
+  // Direct links can bypass the title button. Resume audio on a real gesture.
+  document.addEventListener('click',unlockAudio,{once:true,capture:true});
 
   const host = el('canvas-host');
   const scene = new KitchenScene(host, atlas);
@@ -119,9 +130,21 @@ async function boot(): Promise<void> {
   }
 
   const knife = kitchenKnife(scene, host, atlas, () => locale, (material, strength) => synth.playKnifeContact(material,strength), () => synth.playPlace(), (n,photo) => {
-    recordCraftStep('slice','手切果块','Hand cut',`在案板上亲手切开，挑选了 ${n} 块水果`,`Selected ${n} hand-cut pieces from the board`,undefined,photo);
+    recordCraftStep('slice','切丁装盘','Diced fruit',`从案板上挑了 ${n} 颗果丁装盘`,`Selected ${n} fruit cube${n===1?'':'s'} for the plate`,undefined,photo);
+    craft.plate();
     synth.playPlace();
   });
+  const craft=handcraft(scene,atlas,knife,synth,zh,stationLabel,recordCraftStep,showToast,
+    ()=>{ restartGame();craft.start(game); },
+    reshoot=>{
+      if(!latestBook) return;
+      if(reshoot) {
+        latestBook.heroSnapshot=scene.captureCraftFrame(1152,1.225);
+        void saveBookletPhotos(latestBook.record.id,latestBook.heroSnapshot,latestBook.steps);
+        synth.playUiTick();
+      }
+      void showSavedBook(latestBook.record);
+    });
   const worldOverlay = el('world-overlay');
   const floatPops = el('float-pops');
   let toastTimer: number | undefined;
@@ -159,6 +182,7 @@ async function boot(): Promise<void> {
       craftSteps.push(entry);
     }
     updateZineButtonLabel();
+    if(craft.active()) craft.showPhoto(entry,existingIdx<0 ? craftSteps.length-1 : existingIdx);
     const btn = el('card-btn');
     btn.classList.remove('pulse-capture');
     void (btn as HTMLElement).offsetWidth;
@@ -229,10 +253,11 @@ async function boot(): Promise<void> {
   }
 
   function returnToTitle(): void {
+    craft.end();
     togglePhotoMode(false);
     el('settings-modal').hidden = true;
     el('crates-modal').hidden = true;
-    el('creation-modal').hidden = true;
+    closeBook();
     onTitleScreen = true;
     el('fp-crosshair').hidden = true;
     document.body.classList.add('on-title');
@@ -250,7 +275,9 @@ async function boot(): Promise<void> {
     el('modal-title').textContent = zh() ? '456 水果 3D 图鉴' : '456 Fruit 3D Atlas';
     el('title-heading').textContent = zh() ? '街角冷饮工坊' : 'VOXEL COLD WORKSHOP';
     el('start-board').textContent = zh() ? '切水果' : 'Cut fruit';
-    el('start-enter').textContent = zh() ? '进店' : 'Enter Shop';
+    el('start-make').textContent = zh() ? '亲手做一杯' : 'Make a drink';
+    el('make-btn').textContent = zh() ? '做一杯' : 'Make a drink';
+    el('start-enter').textContent = zh() ? '自由逛店' : 'Explore';
     el('start-pair').textContent = zh() ? '给照片做配卡' : 'Make a Drink Card';
     el<HTMLAnchorElement>('start-pair').href = `./drink-card.html?lang=${locale}`;
     el('pair-from-booklet').textContent = zh() ? '用这杯做配卡' : 'Make a Card With This Drink';
@@ -314,6 +341,7 @@ async function boot(): Promise<void> {
 
   function renderHudNumbers(): void {
     if (knife.active()) { knife.renderHint(); return; }
+    if(craft.active()) return;
     const tile = getFacingTile(game);
     const hold = game.chef.holding;
     let hint = '';
@@ -582,7 +610,9 @@ async function boot(): Promise<void> {
   }
 
   function restartGame(): void {
+    craft.end();
     craftSteps = [];
+    el<HTMLInputElement>('card-note-input').value='';
     game = createKitchenGame(atlas, 'free', game.crateFruits, game.unlockedFamilies);
     applyLocale();
     renderHudNumbers();
@@ -602,14 +632,17 @@ async function boot(): Promise<void> {
       if ((e.target as HTMLElement)?.closest('a, button')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
-        enterGameFromTitle();
+        beginDrink();
       }
       return;
     }
     if (!el('creation-modal').hidden) {
-      if (e.code === 'Escape') el('creation-modal').hidden = true;
-      else if (e.code === 'ArrowLeft') setBookletPage(((activePage + 3) % 4) as 0 | 1 | 2 | 3);
-      else if (e.code === 'ArrowRight') setBookletPage(((activePage + 1) % 4) as 0 | 1 | 2 | 3);
+      if (e.code === 'Escape') closeBook();
+      else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        reader.step(e.code==='ArrowLeft'?-1:1);
+        if((e.target as HTMLElement)?.closest('.pager-tab')) el('tab-p'+reader.page).focus();
+      }
       return;
     }
     if (!el('settings-modal').hidden) {
@@ -621,6 +654,14 @@ async function boot(): Promise<void> {
       return;
     }
     unlockAudio();
+    if(craft.active()) {
+      if(e.code==='Escape') craft.end();
+      else if(e.code==='Space' && !(e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        if(!e.repeat) craft.press(-1,innerWidth/2,innerHeight/2);
+      } else if(/^Digit[1-4]$/.test(e.code)) craft.choose(Number(e.code.slice(-1))-1);
+      return;
+    }
     keys.add(e.code);
 
     if (e.code === 'Space') {
@@ -672,13 +713,14 @@ async function boot(): Promise<void> {
       if (!e.repeat) togglePhotoMode();
     } else if (e.code === 'Escape') {
       if (photoMode) togglePhotoMode(false);
-      else if (!el('creation-modal').hidden) el('creation-modal').hidden = true;
+      else if (!el('creation-modal').hidden) closeBook();
       else el('settings-modal').hidden = false;
     }
   });
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
+    if(craft.active()) {if(e.code==='Space') craft.release(false,-1);return;}
     if (knife.active()) return;
     if (e.code === 'KeyQ') {
       scene.setThrowPreview(false);
@@ -689,9 +731,10 @@ async function boot(): Promise<void> {
   });
 
   // Prevent stuck movement keys if window loses focus while walking
-  window.addEventListener('pointercancel', () => knife.cancel());
+  window.addEventListener('pointercancel', () => {knife.cancel();craft.release();});
   window.addEventListener('blur', () => {
     knife.cancel();
+    craft.release();
     keys.clear();
   });
 
@@ -713,6 +756,13 @@ async function boot(): Promise<void> {
       return;
     }
     unlockAudio();
+    if(craft.active()) {
+      if(e.button===0) {
+        e.preventDefault();host.setPointerCapture(e.pointerId);
+        craft.press(e.pointerId,e.clientX,e.clientY);
+      }
+      return;
+    }
     if (e.button !== 0 && e.button !== 2) return;
     dragging = true;
     dragButton = e.button;
@@ -723,6 +773,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('pointermove', (e) => {
     if (knife.active()) { knife.pointerMove(e); return; }
+    if(craft.active()) {craft.move(e);return;}
     if (onTitleScreen) {
       const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
@@ -748,6 +799,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('pointerup', (e) => {
     if (knife.active()) { knife.pointerUp(e); return; }
+    if(craft.active()) {craft.release(false,e.pointerId);return;}
     if (!dragging) return;
     dragging = false;
     if (dragMoved) return;
@@ -778,7 +830,7 @@ async function boot(): Promise<void> {
     (e) => {
       e.preventDefault();
       if (knife.active()) knife.wheel(e.deltaY,e.shiftKey);
-      else scene.adjustZoom(e.deltaY * 0.0006);
+      else if(!craft.active()) scene.adjustZoom(e.deltaY * 0.0006);
     },
     { passive: false },
   );
@@ -789,13 +841,37 @@ async function boot(): Promise<void> {
     el('photo-bar').hidden = !photoMode;
   }
 
-  function setBookletPage(page: 0 | 1 | 2 | 3): void {
-    activePage = page;
-    document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.page) === activePage);
+  function closeBook() {
+    galleryRequest++;
+    reader.close();
+    el('creation-modal').hidden=true;
+  }
+
+  function setPaper(theme:BookletTheme) {
+    bookletTheme=theme;
+    el('card-theme-bar').querySelectorAll<HTMLButtonElement>('.theme-pill').forEach(btn=>{
+      const selected=btn.dataset.theme===theme;
+      btn.classList.toggle('active',selected);
+      btn.setAttribute('aria-pressed',String(selected));
     });
-    synth.playUiTick();
-    void refreshBookletCanvas();
+  }
+
+  async function showSavedBook(rec:SavedBookletRecord) {
+    const request=++galleryRequest;
+    const photos=latestBook?.record.id===rec.id ? latestBook : await loadBookletPhotos(rec.id);
+    if(request!==galleryRequest) return;
+    activeBooklet={config:rec.config,sim:simulateMix(atlas,rec.config),createdAt:rec.createdAt,
+      heroSnapshot:photos?.heroSnapshot??'',steps:photos?.steps??[],record:rec};
+    el('card-reshoot-btn').hidden=craft.stage()!=='finish'||latestBook?.record.id!==rec.id;
+    issueCount=rec.no;
+    el<HTMLInputElement>('card-title-input').value=rec.title;
+    el<HTMLInputElement>('card-author-input').value=rec.author;
+    el<HTMLInputElement>('card-note-input').value=rec.note;
+    setPaper(rec.theme);
+    const opening=el('creation-modal').hidden;
+    el('creation-modal').hidden=false;
+    if(opening) renderSavedBookletShelf();
+    reader.refresh(opening?0:reader.page);
   }
 
   function renderSavedBookletShelf(): void {
@@ -812,27 +888,17 @@ async function boot(): Promise<void> {
         (rec, idx) => `
       <button type="button" class="gallery-chip" data-idx="${idx}">
         <span class="gallery-dots">${rec.colors.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join('')}</span>
-        <strong>${rec.title}</strong>
+        <strong></strong>
         <small>NO.${String(rec.no).padStart(3, '0')}</small>
       </button>`,
       )
       .join('');
     strip.querySelectorAll<HTMLButtonElement>('.gallery-chip').forEach((btn) => {
+      btn.querySelector('strong')!.textContent=savedBooklets[Number(btn.dataset.idx)].title;
       btn.addEventListener('click', () => {
         const rec = savedBooklets[Number(btn.dataset.idx)];
         if (!rec) return;
-        const sim = simulateMix(atlas, rec.config);
-        activeBooklet = {
-          config: rec.config,
-          sim,
-          heroSnapshot: activeBooklet?.heroSnapshot ?? scene.captureSnapshot(),
-          steps: activeBooklet?.steps ?? craftSteps,
-        };
-        issueCount = rec.no;
-        el<HTMLInputElement>('card-title-input').value = rec.title;
-        if (rec.author) el<HTMLInputElement>('card-author-input').value = rec.author;
-        if (rec.note) el<HTMLInputElement>('card-note-input').value = rec.note;
-        void refreshBookletCanvas();
+        void showSavedBook(rec);
       });
     });
   }
@@ -850,22 +916,16 @@ async function boot(): Promise<void> {
       author: el<HTMLInputElement>('card-author-input').value,
       note: el<HTMLInputElement>('card-note-input').value,
       issueNo: issueCount,
+      createdAt: activeBooklet.createdAt,
       theme: bookletTheme,
     };
   }
 
-  async function refreshBookletCanvas(): Promise<void> {
-    const opts = currentBookletOptions();
-    if (!opts) return;
-    const canvas = el<HTMLCanvasElement>('postcard-canvas');
-    await renderBookletPage(canvas, opts, activePage);
-  }
-
-  async function openBookletStudio(
+  function openBookletStudio(
     explicitConfig?: MixConfig,
     explicitSim?: SimulationResult,
     initialPage: 0 | 1 | 2 | 3 = 0,
-  ): Promise<void> {
+  ): void {
     let config = explicitConfig;
     let sim = explicitSim;
     if (!config || !sim) {
@@ -888,39 +948,37 @@ async function boot(): Promise<void> {
         sim = simulateMix(atlas, config);
       }
     }
+    galleryRequest++;
     const heroSnapshot = scene.captureSnapshot();
     activeBooklet = { config, sim, heroSnapshot, steps: [...craftSteps] };
-    activePage = initialPage;
-    document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.page) === activePage);
-    });
+    el('card-reshoot-btn').hidden=false;
+    setPaper(bookletTheme);
     el<HTMLInputElement>('card-title-input').value = zh() ? sim.titleZh : sim.titleEn;
     el('creation-modal').hidden = false;
     renderSavedBookletShelf();
-    await refreshBookletCanvas();
+    reader.refresh(initialPage);
   }
 
   el('card-theme-bar').querySelectorAll<HTMLButtonElement>('.theme-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
-      bookletTheme = (btn.dataset.theme as BookletTheme) ?? 'cream';
-      el('card-theme-bar')
-        .querySelectorAll('.theme-pill')
-        .forEach((b) => b.classList.toggle('active', b === btn));
+      setPaper(btn.dataset.theme as BookletTheme);
+      if(activeBooklet?.record) {
+        activeBooklet.record.theme=bookletTheme;
+        saveCurrentBook();
+      }
       synth.playUiTick();
-      void refreshBookletCanvas();
+      reader.refresh();
     });
   });
-
-  document.querySelectorAll<HTMLButtonElement>('.pager-tab').forEach((btn) => {
-    btn.addEventListener('click', () => setBookletPage((Number(btn.dataset.page) as 0 | 1 | 2 | 3) ?? 0));
-  });
-  el('page-prev').addEventListener('click', () => setBookletPage(((activePage + 3) % 4) as 0 | 1 | 2 | 3));
-  el('page-next').addEventListener('click', () => setBookletPage(((activePage + 1) % 4) as 0 | 1 | 2 | 3));
+  el('page-prev').addEventListener('click',()=>reader.step(-1));
+  el('page-next').addEventListener('click',()=>reader.step(1));
 
   el('card-btn').addEventListener('click', () => {
     unlockAudio();
     synth.playUiTick();
-    void openBookletStudio();
+    if(!craftSteps.length && savedBooklets.length && game.chef.holding?.kind!=='cup_filled')
+      void showSavedBook(savedBooklets[0]);
+    else void openBookletStudio();
   });
 
   el('hud-settings-btn').addEventListener('click', () => {
@@ -953,21 +1011,30 @@ async function boot(): Promise<void> {
 
   el('card-close').addEventListener('click', () => {
     synth.playUiTick();
-    el('creation-modal').hidden = true;
+    closeBook();
   });
   el('card-reshoot-btn').addEventListener('click', () => {
-    el('creation-modal').hidden = true;
-    showToast(zh() ? '调好镜头后点击「小册子」即可重拍封面' : 'Frame your shot and click Zine to reshoot cover');
+    closeBook();
+    if(craft.stage()!=='finish') showToast(zh() ? '调好镜头后点击「小册子」即可重拍封面' : 'Frame your shot and click Zine to reshoot cover');
   });
-  el<HTMLInputElement>('card-title-input').addEventListener('input', () => {
-    void refreshBookletCanvas();
-  });
-  el<HTMLInputElement>('card-author-input').addEventListener('input', () => {
-    void refreshBookletCanvas();
-  });
-  el<HTMLInputElement>('card-note-input').addEventListener('input', () => {
-    void refreshBookletCanvas();
-  });
+  function saveCurrentBook() {
+    const rec=activeBooklet?.record;
+    if(!rec) return;
+    if(latestBook?.record.id===rec.id) latestBook.record=rec;
+    savedBooklets=saveBookletRecord(rec);
+    renderSavedBookletShelf();
+  }
+
+  for(const field of ['title','author','note'] as const) {
+    const input=el<HTMLInputElement>('card-'+field+'-input');
+    input.addEventListener('input',()=>reader.refresh());
+    input.addEventListener('change',()=>{
+      const rec=activeBooklet?.record;
+      if(!rec) return;
+      rec[field]=input.value.trim();
+      saveCurrentBook();
+    });
+  }
   el('pair-from-booklet').addEventListener('click', () => {
     const opts = currentBookletOptions();
     if (!opts) return;
@@ -976,28 +1043,38 @@ async function boot(): Promise<void> {
     // Keep the kitchen and its unfinished booklet available in the original tab.
     card.hash = new URLSearchParams({
       color: opts.sim.colors[1], title: opts.customTitle, author: opts.author, note: opts.note,
+      ...(activeBooklet?.record ? {book:activeBooklet.record.id} : {}),
     }).toString();
     window.open(card.href, '_blank', 'noopener');
   });
-  el('card-download-full-btn').addEventListener('click', async () => {
-    const opts = currentBookletOptions();
-    if (!opts) return;
-    synth.playServeChime();
-    const fullCanvas = await renderFullBookletScroll(opts);
-    const a = document.createElement('a');
-    a.href = fullCanvas.toDataURL('image/png');
-    a.download = `cool-corner-zine-${String(issueCount).padStart(3, '0')}.png`;
-    a.click();
-    showToast(zh() ? '完整 4 页手作小册子已保存！' : 'Full 4-page Craft Zine PNG saved!');
-  });
-  el('card-download-btn').addEventListener('click', () => {
-    const canvas = el<HTMLCanvasElement>('postcard-canvas');
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = `cool-corner-zine-${String(issueCount).padStart(3, '0')}-p${activePage + 1}.png`;
-    a.click();
-    showToast(zh() ? `第 ${activePage + 1} 页已保存！` : `Saved Zine page ${activePage + 1}!`);
-  });
+  // Capture the selected page and its metadata at click time. The live
+  // canvas may still be showing the previous sheet or a partial turn.
+  async function downloadBook(full:boolean) {
+    const opts=currentBookletOptions();
+    if(!opts) return;
+    const page=reader.page;
+    const button=el<HTMLButtonElement>(full?'card-download-full-btn':'card-download-btn');
+    if(button.disabled) return;
+    button.disabled=true;
+    try {
+      const output=full ? await renderFullBookletScroll(opts) : document.createElement('canvas');
+      if(!full) await renderBookletPage(output,opts,page);
+      const file=await new Promise<Blob|null>(resolve=>output.toBlob(resolve,'image/png'));
+      if(!file) throw Error('PNG encoding failed');
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(file);
+      link.download='cool-corner-zine-'+String(opts.issueNo).padStart(3,'0')+(full?'':'-p'+(page+1))+'.png';
+      link.click();
+      window.setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      if(full) synth.playServeChime();
+      showToast(full ? (zh()?'已导出四页手作小册子':'Four-page zine exported') :
+        (zh()?'已导出第 '+(page+1)+' 页':'Page '+(page+1)+' exported'));
+    } catch {
+      showToast(zh()?'导出失败，请再试一次':'Export failed. Please try again.');
+    } finally {button.disabled=false;}
+  }
+  el('card-download-full-btn').addEventListener('click',()=>void downloadBook(true));
+  el('card-download-btn').addEventListener('click',()=>void downloadBook(false));
   el('card-copy-btn').addEventListener('click', async () => {
     if (!activeBooklet) return;
     const url = buildShareableRecipeUrl(activeBooklet.config, atlas, locale);
@@ -1009,12 +1086,22 @@ async function boot(): Promise<void> {
     }
   });
 
+  function beginDrink():void {
+    enterGameFromTitle();
+    craft.start(game);
+  }
+  el('start-make').onclick=beginDrink;
+  el('make-btn').onclick=()=>{
+    unlockAudio();
+    keys.clear();dragging=false;
+    craft.start(game,craftSteps);
+  };
   function startAtBoard():void {
     enterGameFromTitle();
     const board=game.tiles.find(t=>t.kind==='chop')!;
     game.chef.x=board.x+.5;game.chef.z=board.z+1.5;game.chef.facing=Math.PI;
     board.item={kind:'whole_fruit',fruitId:game.crateFruits[0],rinsed:false};
-    knife.open(game,board);
+    craft.start(game);
   }
   el('start-board').addEventListener('click',startAtBoard);
   el('start-enter').addEventListener('click', () => enterGameFromTitle());
@@ -1104,7 +1191,11 @@ async function boot(): Promise<void> {
     renderCratesModal();
   });
 
-  window.addEventListener('resize', () => scene.resize());
+  let bookBackdropReady=false;
+  window.addEventListener('resize', () => {
+    scene.resize();
+    bookBackdropReady=false;
+  });
 
   applyLocale();
 
@@ -1126,11 +1217,19 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
 
+    // Preserve the last WebGL frame beneath the reader. Page gestures and
+    // PNG export need the paper canvas only, not the whole kitchen at 60 Hz.
+    const reading=!el('creation-modal').hidden;
+    if(reading && bookBackdropReady) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    bookBackdropReady=reading;
     const modalOpen =
       onTitleScreen ||
       !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
-      !el('creation-modal').hidden;
+      reading;
     if (!modalOpen) {
       let forwardInput = 0;
       let rightInput = 0;
@@ -1148,7 +1247,9 @@ async function boot(): Promise<void> {
       const moveX = fwdX * forwardInput + rgtX * rightInput;
       const moveZ = fwdZ * forwardInput + rgtZ * rightInput;
 
+      const handInput=craft.before(dt);
       stepKitchen(game, atlas, dt, {
+        ...handInput,
         moveX,
         moveZ,
         lockFacing: scene.getCameraMode() === 'first' ? yaw : undefined,
@@ -1161,7 +1262,7 @@ async function boot(): Promise<void> {
       for (const ev of evs) {
         if (ev.type === 'pickup' || ev.type === 'throw') {
           synth.playPickup();
-          if (ev.type === 'pickup' && game.chef.holding?.kind === 'whole_fruit') {
+          if (!craft.active() && ev.type === 'pickup' && game.chef.holding?.kind === 'whole_fruit' && !game.chef.holding.rinsed) {
             const fid = game.chef.holding.fruitId;
             const fn = fruitShortName(fid);
             recordCraftStep('harvest', '选果', 'Harvest', `从木箱挑出新鲜的「${fn}」`, `Hand-picked fresh ${fn} from the crate`, fid);
@@ -1179,14 +1280,17 @@ async function boot(): Promise<void> {
           keys.clear();dragging=false;knife.open(game,board);
         } else if (ev.type === 'rinse_done') {
           synth.playIceClink();
+          if(craft.active()) continue;
           spawnWorldPop(ev.x, ev.z, zh() ? '洗净' : 'RINSED');
           recordCraftStep('rinse', '净洗', 'Rinse', '山泉微凉，轻洗果皮余香', 'Rinsed crisp under sparkling water');
         } else if (ev.type === 'blend_stop') {
+          if(craft.active()) continue;
           recordCraftStep('blend', '调和', 'Blend', '细密搅打，色泽与果香交融', 'Blended into a pastel velvety swirl');
         } else if (ev.type === 'blend_warn') {
           synth.playPlace();
         } else if (ev.type === 'pour_cup') {
           synth.playIceClink();
+          if(craft.active()) continue;
           if (!craftSteps.some((s) => s.step === 'blend')) {
             recordCraftStep('blend', '调和', 'Blend', '慢速搅打出丝滑果香质感', 'Blended gently to a silky finish');
           }
@@ -1221,7 +1325,7 @@ async function boot(): Promise<void> {
           // Archive this bound booklet & place a live 3D voxel trophy cup on the West window bar!
           if (game.lastServed) {
             const served = game.lastServed;
-            savedBooklets = saveBookletRecord({
+            const record:SavedBookletRecord={
               id: `z-${Date.now()}`,
               no: issueCount,
               title: zh() ? served.sim.titleZh : served.sim.titleEn,
@@ -1230,24 +1334,26 @@ async function boot(): Promise<void> {
               config: served.config,
               colors: served.sim.colors,
               garnishColor: served.sim.garnishColor,
+              theme: bookletTheme,
               stepCount: craftSteps.length,
               createdAt: Date.now(),
-            });
+            };
+            savedBooklets=saveBookletRecord(record);
+            const heroSnapshot=scene.captureCraftFrame(1152,1.225);
+            latestBook={record,heroSnapshot,steps:[...craftSteps]};
+            void saveBookletPhotos(record.id,heroSnapshot,latestBook.steps);
             scene.syncGalleryCups(savedBooklets);
-            window.setTimeout(() => {
-              if (el('creation-modal').hidden) {
-                void openBookletStudio(served.config, served.sim, 0);
-              }
-              craftSteps = [];
-              updateZineButtonLabel();
-            }, 800);
+            craftSteps=[];
+            updateZineButtonLabel();
+            void showSavedBook(record);
           }
         }
       }
     }
 
-    const anyBlending = game.tiles.some((t) => t.kind === 'blender' && t.blender?.running);
-    synth.update(22, anyBlending && !modalOpen && !document.hidden, anyBlending ? 0.75 : 0, 80);
+    const motor=game.tiles.find(t=>t.blender?.running)?.blender;
+    const audible=!modalOpen&&!document.hidden;
+    synth.update(motor && audible ? .75 : 0,motor?.blendProgress??0,audible?craft.water():null,craft.flowStrength());
     const chefWorldX = game.chef.x - game.width / 2;
     const chefWorldZ = game.chef.z - game.height / 2;
     const isOutsideNow = chefWorldZ > 4.45 || chefWorldX < -7.5;
@@ -1265,10 +1371,11 @@ async function boot(): Promise<void> {
     knife.tick(dt);
     const liveRes = scene.render(game, dt, now * 0.001);
     knife.afterRender();
+    if(!modalOpen) craft.after();
     if (liveRes.birdStartled && !onTitleScreen) {
       synth.playBirdChirp();
     }
-    if (!knife.active()) renderWorldOverlays();
+    if (!knife.active()&&!craft.active()) renderWorldOverlays();
 
     if (now - lastHudSync > 120) {
       lastHudSync = now;
@@ -1279,6 +1386,7 @@ async function boot(): Promise<void> {
   }
 
   if (new URLSearchParams(location.search).get('station')==='cut' && onTitleScreen) startAtBoard();
+  if (new URLSearchParams(location.search).get('make')==='1' && onTitleScreen) beginDrink();
   requestAnimationFrame(tick);
 }
 

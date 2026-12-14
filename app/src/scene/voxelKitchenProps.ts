@@ -1,3 +1,4 @@
+import { HandModel, wristSocket, type Section } from './handModel.js';
 import * as THREE from 'three';
 import {
   VOXEL_GLASS_MAT,
@@ -121,14 +122,17 @@ export function buildVoxelChopStation(): THREE.Group {
     const L = new VoxelLattice(0.042);
     fillCabinetBase(L, P.cream, P.wood);
 
-    // End-grain checkered butcher block chopping board
+    // Narrow maple strips keep the edge and fruit silhouettes legible at counter distance.
+    const maple=['#c19870','#bd9168','#c79d75','#b98e68','#c39a73'];
     const u = L.unit;
     const y0 = Math.round(0.92 / u);
     for (let ix = -8; ix <= 8; ix++) {
       for (let iz = -7; iz <= 7; iz++) {
-        const checker = ((Math.floor((ix + 10) / 2) + Math.floor((iz + 10) / 2)) % 2) === 0;
-        L.set(ix, y0, iz, checker ? P.wood : P.woodDark, undefined, true);
-        L.set(ix, y0 + 1, iz, checker ? P.wood : P.woodDark, undefined, true);
+        const strip=Math.floor((iz+7)/2);
+        const joint=Math.floor((ix+8+(strip%3)*4)/13);
+        const grain=maple[(strip*3+joint)%maple.length];
+        L.set(ix,y0,iz,'#9b7556',undefined,true);
+        L.set(ix,y0+1,iz,grain,undefined,true);
       }
     }
     // Cute ceramic prep ramekin bowl in corner
@@ -139,61 +143,250 @@ export function buildVoxelChopStation(): THREE.Group {
   });
 }
 
+type Point3 = [number, number, number];
+
+// Cross-sections run from the heel to the point. Each has a narrow cutting
+// bevel, two broad ground faces and a flat back. Coordinates are in knife space.
+function pettyBlade(): THREE.Mesh {
+  const sections = [
+    // z, cutting edge, spine, half thickness
+    [.005, .004, .061, .0028], [-.004, 0, .062, .0028],
+    [-.100, 0, .062, .0026], [-.157, .002, .061, .0023],
+    [-.198, .007, .059, .0019], [-.233, .016, .055, .0014],
+    [-.256, .026, .050, .0009], [-.271, .039, .040, .0003],
+  ];
+  const rings = sections.map(([z, edge, spine, half]) => {
+    const bevel = edge + (spine - edge) * .17;
+    return [[0, edge, z], [half * .67, bevel, z], [half, spine, z],
+      [-half, spine, z], [-half * .67, bevel, z]] as Point3[];
+  });
+  const positions: number[] = [], normals: number[] = [], colors: number[] = [];
+  function triangle(a: Point3, b: Point3, c: Point3, tint: string) {
+    const ab = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const ac = new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+    const n = new THREE.Vector3().crossVectors(ab, ac).normalize();
+    const color = new THREE.Color(tint);
+    positions.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) {
+      normals.push(n.x, n.y, n.z);
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+  const facets = ['#eaf1ed', '#b4c5c5', '#dde8e3', '#a9bdbd', '#edf5ef'];
+  for (let i = 1; i < rings.length; i++) {
+    const heel = rings[i - 1], tip = rings[i];
+    for (let j = 0; j < heel.length; j++) {
+      const k = (j + 1) % heel.length;
+      triangle(heel[j], tip[j], tip[k], facets[j]);
+      triangle(heel[j], tip[k], heel[k], facets[j]);
+    }
+  }
+  const heel = rings[0], tip = rings[rings.length - 1];
+  for (let j = 1; j < heel.length - 1; j++) {
+    triangle(heel[0], heel[j], heel[j + 1], '#93a5a4');
+    triangle(tip[0], tip[j + 1], tip[j], '#ccd7d4');
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const blade = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, metalness: .27, roughness: .36,
+  }));
+  blade.name = 'steel';
+  blade.castShadow = blade.receiveShadow = true;
+  return blade;
+}
+
+// Eight supporting planes per cross section. Include the voxel corners
+// so that the stepped edges stay inside the contact envelope.
+type GripBand={bottom:number;top:number;halfWidth:number;lowBevel:number;highBevel:number};
+type GripProfile={surface:GripBand[];unit:number};
+
 export function buildVoxelKnife(): THREE.Group {
   return cachedGroup('knife', () => {
-    const g = new THREE.Group();
-    const u = .005;
-    const steel = new VoxelLattice(u);
-    // A petty knife: a low heel, a long bevel and a stepped point.
-    for (let z = -60; z <= 1; z++) {
-      const tip = Math.max(0, (-z - 44) / 16);
-      const edge = Math.round(5 * tip * tip);
-      const spine = Math.round(13 - 8 * tip * tip);
-      for (let y = edge; y <= spine; y++) {
-        const band = y - edge;
-        const color = band === 0 ? '#ecf2ed' : band < 3 ? '#bdcfcb' : y === spine ? '#859a9a' : '#a6bab9';
-        steel.set(0, y, z, color);
-        if (band > 2) steel.set(1, y, z, color);
+    const knife = new THREE.Group();
+    const u = .0035;
+    const surface:GripBand[]=[];
+    const handle = new VoxelLattice(u);
+    for (let iz = 2; iz <= 45; iz++) {
+      const t = (iz - 2) / 43;
+      const swell = Math.sin(t * Math.PI);
+      const cap = Math.max(0, (t - .93) / .07);
+      const width = .014 + .004 * swell - .003 * cap;
+      const depth = .0155 + .0025 * swell - .002 * cap;
+      const centerY = .048 - .0035 * t;
+      for (let ix = -6; ix <= 6; ix++) for (let iy = 6; iy <= 20; iy++) {
+        const x = ix * u, y = (iy + .5) * u - centerY;
+        // Chamfer the long edges of the scales, leaving broad cheeks for the pins.
+        if ((Math.abs(x / width) ** 3 + Math.abs(y / depth) ** 3) > 1) continue;
+        const grain = Math.floor(iy + 1.35 * Math.sin(iz * .11 + iy * .3)) % 5;
+        const dz = Math.min(Math.abs(iz - 11), Math.abs(iz - 40));
+        const pin = dz ** 2 + (y / u) ** 2 < 2.1;
+        const wood = grain === 1 ? '#815437' : grain === 4 ? '#976b47' : '#8d603f';
+        const tint = iz <= 5 ? '#818e89' : ix === 0 ? '#9ba6a1' : pin ? '#dcb77a' : wood;
+        handle.set(ix, iy, iz, tint);
+        const side=Math.abs(x)+u*.5,low=iy*u,high=low+u;
+        const band=surface[iz]??={bottom:low,top:high,halfWidth:side,lowBevel:low-side,highBevel:high+side};
+        band.bottom=Math.min(band.bottom,low);
+        band.top=Math.max(band.top,high);
+        band.halfWidth=Math.max(band.halfWidth,side);
+        band.lowBevel=Math.min(band.lowBevel,low-side);
+        band.highBevel=Math.max(band.highBevel,high+side);
       }
     }
-    const wood = new VoxelLattice(u);
-    for (let z = 2; z <= 34; z++) {
-      const t = (z - 2) / 32;
-      const radius = .8 + .18 * Math.sin(t * Math.PI) - .22 * Math.max(0,(t-.86)/.14);
-      for (let x = -4; x <= 4; x++) for (let y = 5; y <= 14; y++) {
-        if ((x / (3.6*radius))**2 + ((y-9.5) / (4.2*radius))**2 > 1) continue;
-        const rivet=(z===11 || z===27) && y===10;
-        const grain=(y + Math.floor(z/13))%4 === 0;
-        wood.set(x,y,z,z<5?'#a7aaa0':rivet?'#d7b97e':grain?'#664631':'#81593d');
-      }
-    }
-    g.add(steel.buildMesh(new THREE.MeshStandardMaterial({vertexColors:true,metalness:.22,roughness:.46}),{name:'steel'}));
-    g.add(wood.buildMesh(VOXEL_SOLID_MAT,{name:'walnut'}));
-    return g;
+    knife.userData.profile={surface,unit:u};
+    knife.add(pettyBlade(), handle.buildMesh(VOXEL_SOLID_MAT, { name: 'walnut' }));
+    return knife;
   });
 }
 
-/** Right hand in the knife's own coordinates, with the thumb opposing the index finger. */
-export function buildKnifeHand(): THREE.Group {
-  return cachedGroup('paring-hand', () => {
-    const hand = new THREE.Group();
-    const skin = new VoxelLattice(.0045, true);
-    const warm = '#dcaa86', light = '#e9ba96', crease = '#ca9476';
-    skin.fillEllipsoid(.028,.066,.084,.031,.027,.056,warm);
-    skin.fillLimb([.029,.066,.089],[.051,.078,.142],.026,.023,warm);
-    for (let i=0;i<4;i++) {
-      const z=.036+i*.023, r=.0115-i*.00065;
-      skin.fillLimb([.020,.070,z],[.023,.039,z-.004],r*1.12,r,warm);
-      skin.fillLimb([.023,.039,z-.004],[.008,.030,z-.006],r,r*.88,crease);
-      skin.fillLimb([.008,.030,z-.006],[-.008,.038,z-.007],r*.88,r*.8,light);
-      skin.fillEllipsoid(.023,.081,z+.003,.012,.009,.014,light);
+export const GRIP_ANGLE=.32, GRIP_CENTER=.047;
+// Author supported poses in millimetres relative to the walnut, then
+// transform them once into the same local hand frame as the closed fist.
+function gripOffset(x:number,y:number,z:number):[number,number,number] {
+  const c=Math.cos(GRIP_ANGLE),s=Math.sin(GRIP_ANGLE);
+  return [c*x-s*y,s*x+c*y,z];
+}
+function gripSection(x:number,y:number,z:number,r:number,u:number,v:number):Section {
+  const h=GRIP_CENTER*1000;
+  const p=gripOffset(x,y-h,z);
+  p[1]+=h;
+  return [...p,0,0,r,...gripOffset(u,v,0)];
+}
+
+// Project any penetrating skin vertex onto its nearest support plane
+// after subdivision. The rendered pads also drive the pickup test.
+function projectGrip(points:Float32Array,{surface,unit}:GripProfile) {
+  const c=Math.cos(GRIP_ANGLE),s=Math.sin(GRIP_ANGLE);
+  for(let j=0;j<points.length;j+=3) {
+    const band=surface[Math.round(points[j+2]*.001/unit)];
+    if(!band) continue;
+    const px=points[j]*.001,py=points[j+1]*.001-GRIP_CENTER;
+    const x=c*px+s*py,y=c*py-s*px+GRIP_CENTER;
+    const side=Math.abs(x);
+    if(side>=band.halfWidth || y<=band.bottom || y>=band.top) continue;
+    const lower=(y-side-band.lowBevel)*Math.SQRT1_2;
+    const upper=(band.highBevel-side-y)*Math.SQRT1_2;
+    const bottom=y-band.bottom,top=band.top-y,edge=band.halfWidth-side;
+    const depth=Math.min(lower,upper,bottom,top,edge);
+    if(depth<=0) continue;
+    const sign=x<0?-1:1;
+    let nx=0,ny=0;
+    if(depth===edge) nx=sign;
+    else if(depth===bottom || depth===top) ny=depth===bottom?-1:1;
+    else {
+      nx=sign*Math.SQRT1_2;
+      ny=depth===lower?-Math.SQRT1_2:Math.SQRT1_2;
     }
-    skin.fillLimb([.019,.082,.085],[-.016,.074,.054],.014,.012,light);
-    skin.fillLimb([-.016,.074,.054],[-.016,.055,.026],.012,.010,warm);
-    skin.fillEllipsoid(-.022,.061,.032,.005,.009,.009,'#efd0ad');
-    hand.add(skin.buildMesh(VOXEL_SOLID_MAT,{name:'paring-hand'}));
-    return hand;
+    points[j]+=1000*depth*(c*nx-s*ny);
+    points[j+1]+=1000*depth*(s*nx+c*ny);
+  }
+}
+
+// The heel sits on the far side of the handle. The knuckle line wraps
+// around it, running from the leading index finger to the shorter pinky.
+export function buildKnifeHand(prop:THREE.Group):THREE.Group {
+  const hand=new THREE.Group();
+  const model=new HandModel().palm([
+    [79,111,147, -5,-22,16,  17,-10,-11],
+    [68,102,132, -5,-22,16,  17,-10,-11],
+    [49,91,117,  -6,-21,23,  21,-10,-5],
+    [35,79,101,  -4,-16,34,  22,-9,-3],
+    [29,64,89,   0,-10,41,  16,-6,-2],
+    [30,49,84,   0,-4,43,   12,-1,0],
+  ],3);
+
+  // Stagger the knuckles and let the fingertips finish at different
+  // heights. Each row gives the middle joint, end joint and pad in mm.
+  const fingers=[
+    [52,10.7, 15,19, -14,19, -25,41],
+    [74,10.8, 14,17, -17,19, -27,45],
+    [96,10.4, 13,17, -15,19, -26,43],
+    [116,9.3, 13,18, -9,17,  -22,35],
+  ];
+  fingers.forEach(([z,r,px,py,dx,dy,x,y],i)=>{
+    const tip=r*.81;
+    model.finger(i,[
+      [28,34,z,     0,0,r,     r,-2,0],
+      [px,py,z,     0,0,r,     4,-r,0],
+      [1,py-1,z,    0,0,r*.93, 0,-r*.93,0],
+      [dx,dy,z,     0,0,r*.96, -4,-r*.93,0],
+      [x,dy+9,z,    0,0,r*.88, -r*.88,-4,0],
+      [x,y,z,       0,0,tip,   -tip,1,0],
+    ],{
+      pinch:[
+        gripSection(31,25,z,r,r,-1),
+        gripSection(29,8+i,z,r,6,-r),
+        gripSection(17,5+i,z,r*.93,0,-r*.93),
+        gripSection(5,8+i,z,r*.96,-4,-r*.85),
+        gripSection(-4,16.5,z,r*.88,-4,-r*.82),
+        gripSection(-9,23,z,tip,-3,-tip),
+      ],
+      axis:[0,0,1],
+      open:[.38-.018*i,.16+.012*i],
+      arc:gripOffset(-8,-6,0),
+    });
   });
+
+  // The thumb opposes the index on the near face, with the pad stopping
+  // above the first two fingertips instead of spanning the whole fist.
+  model.finger(4,[
+    [0,90,86,     -1,13,-3,  -3,2,11],
+    [-10,82,84,   -2,13,-3,  -5,3,10],
+    [-19,74,81,   -3,12,-4,  -8,2,7],
+    [-26,67,71,   -3,11,-3,  -9,2,3],
+    [-26,61,62,   -2,9,-2,   -8,1,0],
+  ],{
+    pinch:[
+      [0,90,86,     -1,13,-3,  -3,2,11],
+      [-8,84,83,    -2,13,-3,  -5,3,10],
+      [-13,80,78,   -3,12,-4,  -8,2,7],
+      [-16,74,68,   -3,11,-3,  -9,2,3],
+      [-15,69,59,   -2,9,-2,   -8,1,0],
+    ],
+    axis:[1,-.28,0],
+    open:[.33,0],
+    arc:gripOffset(0,2,0),
+  });
+  const profile=prop.userData.profile as GripProfile;
+  const palm=model.mesh('palm',false,points=>projectGrip(points,profile));
+  const socket=wristSocket('wrist-socket',.001);
+  socket.position.set(.068,.102,.132);
+  socket.rotation.set(-.44,.61,-.29);
+  hand.add(palm,socket);
+  hand.userData.pose=palm.userData.setGrip;
+  return hand;
+}
+
+export function poseKnifeHand(hand:THREE.Group,closure:number):void {
+  (hand.userData.pose as (closure:number)=>void)(closure);
+}
+
+// Sample opposing pad patches in the held object's frame. Only the flat
+// central strip is eligible for the initial pinch, not the bevel at the sides.
+export function hasGripContact(hand:THREE.Group,prop:THREE.Group,point:THREE.Vector3):boolean {
+  const palm=hand.children[0] as THREE.Mesh;
+  const positions=palm.geometry.getAttribute('position');
+  const pads=palm.userData.pads as number[][];
+  const {unit,surface}=prop.userData.profile as GripProfile;
+  let fingers=0;
+  for(let i=0;i<pads.length;i++) {
+    let touching=false;
+    for(const j of pads[i]) {
+      point.fromBufferAttribute(positions,j).applyMatrix4(palm.matrix)
+        .applyMatrix4(hand.matrix).addScaledVector(prop.position,-1);
+      const band=surface[Math.round(point.z/unit)];
+      if(!band || Math.abs(point.x)>2.5*unit) continue;
+      const gap=i===4 ? point.y-band.top : band.bottom-point.y;
+      if(Math.abs(gap)<.0025) {touching=true;break;}
+    }
+    if(i===4) return touching && fingers>=2;
+    if(touching) fingers++;
+  }
+  return false;
 }
 
 export function buildVoxelBlenderStation(): THREE.Group {

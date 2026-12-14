@@ -1,0 +1,78 @@
+body.making .hud-top,body.making #fp-crosshair,body.making #world-overlay,body.making #float-pops,
+body.making:not(.at-bench) .hud-bottom,#craft [hidden],#craft[hidden],#dissolve[hidden] {display:none}
+.making #canvas-host{touch-action:none;cursor:grab}
+.making #canvas-host:active{cursor:grabbing}
+#dissolve{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+#craft{
+  position:fixed;inset:0;z-index:6;pointer-events:none;color:#fffbee;user-select:none;
+  background:linear-gradient(to bottom,rgba(45,26,12,.31),transparent 19%,transparent 78%,rgba(34,23,14,.24));
+  --edge:clamp(16px,3.3vw,52px);
+}
+#craft button{pointer-events:auto;cursor:pointer;font:inherit;font-size:13px;letter-spacing:.045em;color:inherit;
+  background:rgba(46,39,29,.75);border-radius:30px;padding:11px 19px;
+  border:1px solid #fff4d655;backdrop-filter:blur(12px);box-shadow:0 3px 12px #2f191621;
+  transition:background .2s,color .2s,transform .2s;white-space:nowrap}
+#craft button:hover,#craft button:focus-visible,#craft #craft-next{
+  color:#354b37;background:#fff8e9;transform:translateY(-2px)
+}
+#craft #craft-next{background:#304f42;color:#fff7de;border-color:#e6eac38c;font-weight:600}
+.craft-id,.craft-tools{position:absolute;top:max(24px,env(safe-area-inset-top));display:flex;align-items:center}
+.craft-id{left:var(--edge);gap:14px;text-shadow:0 1px 6px #30160488}
+#craft-no {font:italic 20px/1 Georgia,serif;letter-spacing:.035em}
+#craft-name{font:600 clamp(17px,2vw,24px)/1.3 var(--serif);letter-spacing:.11em;border-left:1px solid #fff9;padding-left:14px}
+.craft-tools{right:var(--edge);gap:8px}
+#craft-targets button{position:absolute;translate:-50% -25%;font-size:14px;font-weight:550;background:#fff6e5f2;
+  color:#493121;box-shadow:0 2px 12px #4a2c1638;padding:9px 19px;animation:craft-in .25s ease-out}
+#craft-targets button:before{content:'';position:absolute;top:-5px;left:calc(50% - 5px);width:10px;height:10px;
+  transform:rotate(45deg);background:#fff6e5}
+#craft-targets button:hover{background:#fff9ed;transform:translateY(-5px)}
+.craft-caption{position:absolute;bottom:max(32px,6.2vh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  display:grid;justify-items:center;gap:14px;width:min(96%,510px)}
+.craft-actions{display:flex;gap:9px}
+#craft-hint{padding:12px 24px;border-radius:30px;background:#2c251cd6;
+  letter-spacing:.085em;font-size:14px;text-align:center;backdrop-filter:blur(12px);box-shadow:0 3px 12px #4a2c1635}
+#craft-meter{width:174px;height:4px;background:#46332377;border-radius:4px;overflow:hidden}
+#craft-meter i{display:block;height:100%;background:#fff4c5;transform-origin:left center}
+#craft-film{position:absolute;bottom:max(28px,env(safe-area-inset-bottom));left:var(--edge);display:flex;
+  filter:drop-shadow(0 4px 8px #38241042)}
+#craft-film img{width:clamp(40px,5vw,78px);aspect-ratio:1.18;object-fit:cover;display:block;background:#fff9e9;border:3px solid #fff9e9;border-bottom-width:8px;
+  transform:rotate(-6deg);margin-right:-12px;animation:craft-in .4s ease-out}
+#craft-film img:nth-child(even){transform:rotate(4deg)}
+#craft[data-stage=cut] .craft-caption{display:none}
+@media (min-aspect-ratio: 1/1) {
+  #craft:is([data-stage=finish],[data-stage=blend],[data-stage=load],[data-stage=milk],[data-stage=pour]) .craft-caption {
+    left:auto;right:var(--edge);transform:none;width:min(30%,310px);justify-items:end;
+    bottom:max(22px,env(safe-area-inset-bottom));
+  }
+  #craft .craft-actions{flex-wrap:wrap;justify-content:flex-end}
+  #craft:is([data-stage=finish],[data-stage=blend],[data-stage=load],[data-stage=milk],[data-stage=pour]) #craft-hint {
+    padding:10px 16px;line-height:1.5;border-radius:18px;
+  }
+}
+@keyframes craft-in{from{opacity:0;transform:translateY(12px) rotate(6deg)}}
+@media(max-width:990px){
+  #craft-film{top:max(72px,calc(env(safe-area-inset-top) + 48px));bottom:auto}
+  #craft-film img{width:38px;border-width:2px;border-bottom-width:5px;margin-right:-10px}
+}
+@media(max-width:650px){
+  #craft button,#craft-targets button{font-size:12px;padding:8px 12px}
+  .craft-id{flex-direction:column;align-items:flex-start;gap:5px}
+  #craft-no{font-size:15px}
+  #craft-name{border:0;padding:0}
+  #craft-film{top:83px}
+  #craft-hint{font-size:13px;padding:10px 16px}
+  #craft-targets button{padding:7px 10px;max-width:24vw;white-space:normal}
+  #craft-film img{width:32px}
+  #craft[data-stage=cut] #craft-film{display:none}
+}
+@media(max-height:490px){
+  #craft-film{display:none}
+  .craft-id,.craft-tools{top:10px}
+  .craft-caption{bottom:10px;gap:6px}
+  #craft button,#craft-hint{font-size:12px;padding:7px 13px}
+}
+#craft-film,#craft .craft-caption,#craft-hint{transition:opacity .24s ease}
+#craft.pressing #craft-film,#craft.pressing #craft-hint,#craft.pressing[data-stage=finish] .craft-caption{opacity:0}
+@media(prefers-reduced-motion:reduce){
+  #craft *{animation:none!important;transition:none!important}
+}

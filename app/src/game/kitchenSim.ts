@@ -31,6 +31,7 @@ export type HoldItem =
   | { kind: 'cup_empty' }
   | {
       kind: 'cup_filled';
+      fill?:number;
       config: MixConfig;
       sim: SimulationResult;
       rinsedBonus: boolean;
@@ -41,6 +42,7 @@ export interface BlenderState {
   pieces: Piece[];
   fruits: FruitSelection[];
   base: BaseLiquidId | null;
+  basePour?: {id:BaseLiquidId; amount:number};
   rinsedCount: number;
   blendProgress: number; // 0..125 (>102 = overblended)
   running: boolean;
@@ -700,10 +702,11 @@ export function takeCutPieces(state:KitchenGameState,tile:KitchenTile,selected:S
 
 export function buildBlenderMixConfig(b: BlenderState): MixConfig {
   const blend = Math.max(20, Math.min(100, Math.round(20 + Math.min(100, b.blendProgress) * 0.8)));
+  const base=b.base??b.basePour?.id??'milk';
   return {
     fruits: recipeWeights(b.fruits),
-    base: b.base ?? 'milk',
-    ice: b.base === 'ice' ? 75 : 25,
+    base,
+    ice: base === 'ice' ? 75 : 25,
     blend,
   };
 }
@@ -930,6 +933,7 @@ export function interactPrimary(state: KitchenGameState, atlas: AtlasIndex, expl
         return;
       }
       b.base = holding.baseId;
+      delete b.basePour;
       chef.holding = null;
       chef.actionBounce = 1;
       tile.popTimer = 1;
@@ -1194,7 +1198,7 @@ export function stepKitchen(
   state: KitchenGameState,
   atlas: AtlasIndex,
   dt: number,
-  input: { moveX: number; moveZ: number; lockFacing?: number },
+  input: { moveX: number; moveZ: number; lockFacing?: number; rinseRate?:number; handBlender?:KitchenTile },
 ): void {
   if (state.shiftOver) return;
   const clampedDt = Math.min(0.05, Math.max(0, dt));
@@ -1418,7 +1422,7 @@ export function stepKitchen(
       tile.popTimer = Math.max(0, tile.popTimer - clampedDt * 5.5);
     }
     if (tile.kind === 'sink' && tile.item?.kind === 'whole_fruit' && !tile.item.rinsed) {
-      tile.rinseTimer = (tile.rinseTimer ?? 0) + clampedDt;
+      tile.rinseTimer = (tile.rinseTimer ?? 0) + clampedDt*(input.rinseRate ?? 1);
       if (tile.rinseTimer >= 1.3) {
         tile.item.rinsed = true;
         tile.rinseTimer = 1.3;
@@ -1430,6 +1434,11 @@ export function stepKitchen(
     if (tile.kind === 'blender' && tile.blender && tile.blender.running) {
       const b = tile.blender;
       const prev = b.blendProgress;
+      if(tile===input.handBlender) {
+        b.blendProgress=Math.min(100,prev+clampedDt*30);
+        if(b.blendProgress>=100) toggleBlender(state,tile);
+        continue;
+      }
       b.blendProgress = Math.min(125, b.blendProgress + clampedDt * 24);
       if (b.blendProgress >= 102 && !b.overblended) b.overblended = true;
       if (prev < 92 && b.blendProgress >= 92) {

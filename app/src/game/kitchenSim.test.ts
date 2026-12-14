@@ -1,6 +1,7 @@
-import { KnifeContact } from './knifeContact.ts';
-import { KnifePress } from './knifePress.ts';
-import { orientedCell, slicePiece, volume, mapVertices, type Piece, type V } from './fruitCuts.ts';
+import { KnifePress, peelResistance } from './knifePress.ts';
+import { DrinkFlow, PlateLift } from './drinkFlow.ts';
+import { plateLanding, type PlateFootprint } from './fruitPlate.ts';
+import { orientedCell, diceFruit, canDice, volume, turnPiece, type Piece, type V } from './fruitCuts.ts';
 import {encodeMixToParams,decodeMixFromParams} from '../simulation/engine.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,66 +37,145 @@ const atlas: AtlasIndex = JSON.parse(
 function block(id:string): Piece {
   const p:V[]=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
   const faces=[[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,3,7,4]];
-  return {cells:[orientedCell(faces.map(f=>f.map(i=>p[i])),'red')],fruitId:id,flesh:'yellow',rinsed:true,fraction:1,cuts:0,x:0,y:0};
+  const cells=[];
+  for(let ix=0;ix<4;ix++) for(let iy=0;iy<4;iy++) for(let iz=0;iz<4;iz++) {
+    const corners=p.map(([x,y,z]):V=>[x*.25+ix*.5-.75,y*.25+iy*.5-.75,z*.25+iz*.5-.75]);
+    cells.push(orientedCell(faces.map(f=>f.map(i=>corners[i])),'red'));
+  }
+  return {cells,fruitId:id,flesh:'yellow',rinsed:true,fraction:1,cuts:0,x:0,y:0};
 }
 
-test('finite knife sweep conserves solid volume and follows the actual offset, angle and bent path',()=>{
-  const fruit=block('test');
-  assert.equal(volume(fruit.cells),8);
-  assert.equal(slicePiece(fruit,[[-2,0],[0,0]]),null);
-  assert.equal(slicePiece(fruit,[[-2,2],[2,2]]),null);
-  const compare=(path:[number,number][],fraction:number)=>{
-    const parts=slicePiece(fruit,path)!;
+test('one chop produces four visible sizes of rectangular fruit with the finest dice near the strike',()=>{
+  const whole=block('pear');
+  const dice=diceFruit(whole,[.6,.6]);
+  assert.deepEqual(dice.map(p=>Math.round(p.fraction*27)).sort((a,b)=>a-b),[1,2,2,2,4,4,4,8]);
+  const fine=dice.find(p=>!canDice(p))!;
+  assert.ok(fine.x>0 && fine.y>0);
+  const otherSide=diceFruit(whole,[-.6,-.6]).find(p=>!canDice(p))!;
+  assert.ok(otherSide.x<0 && otherSide.y<0);
+  for(const die of dice) {
+    assert.equal(die.cuts,1);assert.equal(die.fruitId,whole.fruitId);assert.equal(die.rinsed,whole.rinsed);
+    assert.equal(die.cells.length,1);assert.equal(die.cells[0].length,6);
+    assert.equal(die.cells[0].filter(face=>face.color===whole.flesh).length,3);
+    assert.ok(Math.abs(volume(die.cells)-8*die.fraction)<1e-8);
+    for(const face of die.cells[0]) {
+      assert.equal(face.vertices.length,4);assert.equal(face.texels?.length,9);
+      const [a,b,,d]=face.vertices;
+      const du=b.map((n,k)=>n-a[k]),dv=d.map((n,k)=>n-a[k]);
+      assert.ok(Math.abs(du.reduce((sum,x,k)=>sum+x*dv[k],0))<1e-7);
+      assert.ok(face.texels!.every(t=>t==='red' || t==='yellow'));
+    }
+  }
+  assert.equal(whole.cuts,0);
+});
+
+test('each fresh cut halves a chosen chunk, retaining exterior pixels and exposing flesh on the new seam',()=>{
+  let [piece]=diceFruit(block('pear')).sort((a,b)=>b.fraction-a.fraction);
+  for(const expected of [4,2,1]) {
+    const original=turnPiece(piece,[.2,.7,.1],.47);
+    // Distinct colours on every face catch transferring peel from the wrong side.
+    original.cells[0].forEach((f,i)=>{f.color='face'+i;f.texels=Array.from({length:9},(_,j)=>f.color+j);});
+    assert.ok(canDice(original));
+    const parts=diceFruit(original);
     assert.equal(parts.length,2);
-    assert.ok(Math.abs(Math.min(...parts.map(p=>p.fraction))-fraction)<1e-5);
-    assert.ok(Math.abs(parts.reduce((n,p)=>n+volume(p.cells),0)-8)<1e-5);
-    assert.ok(parts.every(p=>p.cells.some(c=>c.some(f=>f.color==='yellow' && !f.hidden))));
-    return parts;
-  };
-  compare([[-2,.5],[2,.5]],.25);
-  compare([[-2,-1.5],[2,2.5]],.28125);
-  compare([[-2,0],[-1,0],[0,.6],[1,0],[2,0]],.35);
-  compare([[-.5,2],[-.5,0],[.5,0],[.5,2]],.25);
-  compare([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5],[-.5,-.5]],.25);
-  const strips=slicePiece(fruit,[[-2,.45],[2,.45],[2,-.45],[-2,-.45]])!;
-  assert.equal(strips.length,3);
-  assert.ok(Math.abs(strips.reduce((sum,p)=>sum+volume(p.cells),0)-8)<1e-6);
-  const half=compare([[-2,0],[2,0]],.5)[0];
-  const quarter=slicePiece(half,[[0,-2],[0,2]])!;
-  assert.ok(Math.abs(quarter[0].fraction-.25)<1e-6);
+    for(const part of parts) {
+      assert.equal(part.cuts,original.cuts+1);
+      assert.ok(Math.abs(part.fraction-expected/27)<1e-8);
+      assert.ok(Math.abs(volume(part.cells)*2-volume(original.cells))<1e-8);
+      const flesh=part.cells[0].filter(f=>f.color===original.flesh);
+      assert.equal(flesh.length,1);
+      for(const f of part.cells[0].filter(f=>f!==flesh[0])) {
+        const source=original.cells[0].find(face=>face.color===f.color)!;
+        assert.ok(source && f.texels!.every(t=>source.texels!.includes(t)));
+      }
+    }
+    [piece]=parts;
+  }
+  assert.equal(canDice(piece),false);
+  assert.deepEqual(diceFruit(piece),[]);
 });
 
-test('held blade must reach the wood and span the fruit to release only the intersected pieces', () => {
-  const fruit = block('pear');
-  const plated = block('apple');
-  const pieces = [fruit, plated];
-  const plate = new Set([plated]);
-  const knife = new KnifeContact();
-  const edge = (left:number, right:number, height:number) => ({
-    a:[left,.5] as [number,number], b:[right,.5] as [number,number], height,
+test('a fresh cut on the largest cube opens sideways even after it tips over',()=>{
+  const [large]=diceFruit(block('pear')).sort((a,b)=>b.fraction-a.fraction);
+  for(const axis of [[0,1,0],[1,0,0],[1,1,1]] as V[]) {
+    const [a,b]=diceFruit(turnPiece(large,axis,Math.PI/2));
+    assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>Math.abs(a.originZ!-b.originZ!));
+  }
+});
+
+test('a carried and turned fruit releases all sizes around its centre of mass and above the board',()=>{
+  const fruit=turnPiece(block('apple'),[.3,1,.2],.74);
+  fruit.x=2;fruit.y=-1;
+  const dice=diceFruit(fruit);
+  const centroid=(f:(p:Piece)=>number)=>dice.reduce((s,p)=>s+p.fraction*f(p),0);
+  assert.ok(Math.abs(centroid(p=>p.x)-2)<1e-7 && Math.abs(centroid(p=>p.y)+1)<1e-7);
+  for(const p of dice) for(const face of p.cells[0]) for(const v of face.vertices)
+    assert.ok(p.originZ!+v[2]>=0);
+  fruit.originZ=4;
+  assert.ok(diceFruit(fruit).every(p=>p.originZ!>2));
+});
+
+test('repeated drops at the centre use open spots, including pending landings',()=>{
+  const occupied:PlateFootprint[]=[];
+  for(let i=0;i<8;i++) {
+    const [x,y]=plateLanding([0,0],.24,.24,occupied);
+    assert.ok(Math.hypot(x,y)<1.4);
+    assert.ok(!occupied.some(p=>Math.abs(p.x-x)<.48 && Math.abs(p.y-y)<.48));
+    occupied.push({x,y,halfX:.24,halfY:.24,top:.5});
+  }
+  assert.deepEqual(plateLanding([-.7,.3],.24,.24,[]),[-.7,.3]);
+});
+
+test('a tap breaks the peel, divides the fruit and lands once at different frame rates',()=>{
+  const times=[30,60,120].map(hz=>{
+    const hand=new KnifePress(),events:string[]=[];
+    let cutAt=0;
+    for(let i=1;i<=hz;i++) {
+      hand.step(1/hz,1,1.65,peelResistance.berry,0,true);
+      if(hand.brokeSkin) events.push('peel');
+      if(hand.cutThrough) {events.push('cut');cutAt=i/hz;}
+      if(hand.impact) events.push('board');
+    }
+    assert.deepEqual(events,['peel','cut','board']);
+    assert.ok(cutAt>0 && cutAt<.3);
+    return cutAt;
   });
-  assert.equal(knife.advance(pieces, edge(-2,2,2.2), plate), null);
-  assert.equal(knife.advance(pieces, edge(-2,2,.01), plate), null);
-  assert.equal(knife.advance(pieces, edge(-2,.2,0), plate), null);
-  knife.advance(pieces, edge(-2,.2,.12), plate);
-  assert.equal(knife.advance(pieces, edge(.1,2,0), plate), null);
-  const cut = knife.advance(pieces, edge(-2,.2,0), plate)!;
-  assert.deepEqual(cut.filter(p=>p!==plated).map(p=>Math.round(p.fraction*100)).sort(), [25,75]);
-  assert.equal(cut.filter(p=>p===plated).length, 1);
-  assert.equal(knife.advance(cut, edge(-2,2,0), plate), null);
+  assert.ok(Math.max(...times)-Math.min(...times)<.04);
 });
 
-test('a tilted blade releases an upper corner above the wood only after traversing the last material',()=>{
-  const piece=block('pear'), knife=new KnifeContact();
-  // x = 1.5 - z intersects this cube only above z=0.5.
-  const pose=(h:number)=>({a:[1.5-h,-3] as [number,number],b:[1.5-h,3] as [number,number],slope:1,height:h});
-  for(const h of [2.2,1.5,1,.55]) assert.equal(knife.advance([piece],pose(h),new Set()),null);
-  const parts=knife.advance([piece],pose(.48),new Set())!;
-  assert.equal(parts.length,2);
-  assert.ok(Math.abs(parts.reduce((v,p)=>v+volume(p.cells),0)-8)<1e-5);
-  // This plane takes a right triangular prism of volume 2.25 from a cube of volume 8.
-  assert.ok(Math.abs(Math.min(...parts.map(p=>p.fraction))-.28125)<1e-6);
-  assert.equal(new KnifeContact().advance([piece],pose(.1),new Set()),null);
+test('a stationary press must actually break the skin and signals once per contact',()=>{
+  const press=new KnifePress();
+  for(let i=0;i<120;i++){press.step(1/120,1,0);assert.equal(press.brokeSkin,false);}
+  for(let i=0;i<120;i++){press.step(1/120,0,1.4);assert.equal(press.brokeSkin,false);}
+  let events=0;
+  for(let i=0;i<240;i++) {
+    press.step(1/120,1,1.4,peelResistance.berry);
+    if(press.brokeSkin) {events++;assert.ok(press.height<=1.4);}
+  }
+  assert.equal(events,1);
+});
+
+test('the visible edge travels into the flesh after the peel yields, and lifting cancels a shallow cut',()=>{
+  const press=new KnifePress();
+  const top=1.6;
+  for(let stroke=0;stroke<2;stroke++) {
+    let peelAt:number|undefined, divided=0;
+    for(let i=0;i<240;i++) {
+      press.step(1/120,1,top,peelResistance.berry);
+      if(press.brokeSkin) {
+        peelAt=press.height;
+        if(stroke===0) break;
+      }
+      if(press.cutThrough) {
+        assert.ok(peelAt!==undefined && press.height<peelAt-.1);
+        assert.ok(press.height<=top-.55);
+        divided++;
+      }
+    }
+    assert.ok(peelAt!==undefined);
+    assert.equal(divided,stroke);
+    for(let i=0;i<120;i++){press.step(1/120,0,top);assert.equal(press.cutThrough,false);}
+  }
 });
 
 test('fruit drag slows the blade, the board stops it and releasing the grip unloads the fruit',()=>{
@@ -112,26 +192,179 @@ test('fruit drag slows the blade, the board stops it and releasing the grip unlo
   assert.ok(Math.abs(fruit.height-fruit.raised)<.002 && fruit.compression<.001);
 });
 
-test('one stroke across both arms of a solid releases independent tips', () => {
-  const shape=block('u');
-  const cube=(x:number,y:number)=>mapVertices(shape.cells,p=>[p[0]*.5+x,p[1]*.5+y,p[2]*.5]);
-  shape.cells=[...cube(-1,0),...cube(0,0),...cube(1,0),...cube(-1,1),...cube(1,1)];
-  const pieces=slicePiece(shape,[[-2,.75],[2,.75]])!;
-  assert.equal(pieces.length,3);
-  assert.deepEqual(pieces.map(p=>Math.round(p.fraction*100)).sort((a,b)=>a-b),[15,15,70]);
+test('a draw stroke breaks a peel sooner than a stationary press and citrus resists longer than a berry',()=>{
+  function breakthrough(toughness:number,speed:number,hz:number) {
+    const blade=new KnifePress();
+    for(let i=0;i<3*hz;i++) {
+      blade.step(1/hz,1,1.5,toughness,speed);
+      if(blade.brokeSkin) return i/hz;
+    }
+    throw new Error('skin did not yield');
+  }
+  const berry=breakthrough(peelResistance.berry,0,120);
+  const citrus=breakthrough(peelResistance.citrus,0,120);
+  assert.ok(citrus-berry>.35);
+  assert.ok(citrus-breakthrough(peelResistance.citrus,2,120)>.5);
+  assert.ok(Math.abs(breakthrough(peelResistance.citrus,2,30)-breakthrough(peelResistance.citrus,2,120))<.04);
+  const blade=new KnifePress();
+  for(let i=0;i<180;i++) {
+    blade.step(1/120,.54,1.5,peelResistance.citrus,0);
+    assert.equal(blade.brokeSkin,false);
+  }
+  assert.ok(blade.height>1 && blade.compression>0);
 });
 
 test('mixed plate preserves selected geometry and relative volume through blender and share link',()=>{
   const g=createKitchenGame(atlas,'free'), board=getTile(g,2,3)!, blender=getTile(g,6,3)!;
-  const a=slicePiece(block(g.crateFruits[0]),[[-2,.5],[2,.5]])!, b=slicePiece(block(g.crateFruits[1]),[[-2,0],[2,0]])!;
+  const a=diceFruit(block(g.crateFruits[0])), b=diceFruit(block(g.crateFruits[1]));
   board.board={pieces:[...a,...b],revision:0};
-  assert.ok(takeCutPieces(g,board,new Set([a[0],b[0]])));
-  assert.equal(board.board.pieces.length,2);
+  const portions=[a.find(p=>Math.round(p.fraction*27)===8)!,...b.filter(p=>Math.round(p.fraction*27)===4).slice(0,2)];
+  assert.ok(takeCutPieces(g,board,new Set(portions)));
+  assert.equal(board.board.pieces.length,13);
   interactPrimary(g,atlas,blender);
-  assert.deepEqual(blender.blender!.pieces,[a[0],b[0]]);
+  assert.deepEqual(blender.blender!.pieces,portions);
   const mix=buildBlenderMixConfig(blender.blender!);
-  assert.ok(Math.abs(mix.fruits[0].parts/mix.fruits[1].parts-.5)<.002);
+  assert.ok(Math.abs(mix.fruits[0].parts/mix.fruits[1].parts-1)<.002);
   assert.deepEqual(decodeMixFromParams(encodeMixToParams(mix,'zh',atlas),atlas),mix);
+});
+
+test('a half lift can be put down without triggering a tap, including touch cancellation',()=>{
+  for(const cancel of [false,true]) {
+    const lift=new PlateLift();
+    lift.reach(.38,.31);
+    for(let i=0;i<25;i++) lift.advance(1/60);
+    assert.ok(lift.progress>.28 && lift.progress<.5);
+    if(!cancel) lift.reach(0,0);
+    lift.release(cancel);
+    for(let i=0;i<45;i++) lift.advance(1/60);
+    assert.equal(lift.progress,0);
+    assert.equal(lift.tipping,false);
+  }
+});
+
+test('lifting to the rim tips without a release, taps and short assisted lifts finish once',()=>{
+  for(const hz of [20,60,120]) for(const gesture of ['held','tap','short']) {
+    const lift=new PlateLift();
+    lift.reach(0,0);
+    if(gesture==='held') lift.reach(.52,.7);
+    if(gesture==='short') lift.reach(.38,.36);
+    if(gesture!=='held') lift.release(false);
+    let time=0;
+    for(;time<2 && lift.progress<1;time+=1/hz) {
+      const last=lift.progress;
+      lift.advance(1/hz);
+      if(lift.progress>.5) lift.reach(-1,-1);
+      assert.ok(lift.progress>=last && lift.progress<=1);
+    }
+    assert.equal(lift.progress,1);
+    assert.ok(time>1.25 && time<1.6);
+    lift.release(true);
+    lift.advance(.1);
+    assert.equal(lift.progress,1);
+  }
+});
+
+test('handcraft keeps the picked pieces through two fruit trips, pauses, pours and serves once',()=>{
+  const game=createKitchenGame(atlas,'free');
+  let flow=new DrinkFlow(game,atlas);
+  assert.ok(flow.start());
+  function step(n:number,rinseRate=0) {
+    for(let i=0;i<n;i++) stepKitchen(game,atlas,.05,{moveX:0,moveZ:0,rinseRate,handBlender:flow.jar});
+  }
+  function fruit(index:number) {
+    flow.choose(flow.crates[index]);
+    assert.equal(flow.stage,'rinse');
+    step(9,1);
+    const before=flow.sink.rinseTimer!;
+    step(40);
+    assert.equal(flow.sink.rinseTimer,before);
+    flow.cut();
+    assert.equal(flow.stage,'rinse');
+    step(20,1);
+    flow.cut();
+    assert.equal(game.events.at(-1)?.type,'open_board');
+    const item=flow.board.item;
+    assert.ok(item?.kind==='whole_fruit' && item.rinsed);
+    const pieces=diceFruit(block(item.fruitId));
+    flow.board.item=null;
+    flow.board.board??={pieces:[],revision:0};
+    flow.board.board.pieces.push(...pieces);
+    const picked=pieces[0];
+    assert.ok(takeCutPieces(game,flow.board,new Set([picked])));
+    flow.plateReady();
+    assert.ok(flow.tipPlate());
+    assert.ok(!flow.tipPlate());
+    assert.equal(flow.jar.blender!.pieces.at(-1),picked);
+    return item.fruitId;
+  }
+  const first=fruit(0);
+  flow.choose(flow.taps[1]);
+  assert.equal(flow.stage,'milk');
+  assert.equal(flow.jar.blender!.base,null);
+  for(let i=0;i<16;i++) flow.pourBase(.05,.92);
+  for(let i=0;i<6;i++) flow.pourBase(.05,0);
+  const partial=flow.baseAmount;
+  for(let i=0;i<20;i++) flow.pourBase(.05,0);
+  assert.ok(partial>0 && partial<1 && partial===flow.baseAmount);
+  flow=new DrinkFlow(game,atlas);
+  assert.ok(flow.start());
+  assert.equal(flow.stage,'milk');
+  assert.equal(flow.baseAmount,partial);
+  assert.equal(flow.baseTilt,0);
+  assert.equal(flow.pitcher,'coconut');
+  for(let i=0;i<50;i++) flow.pourBase(.05,1);
+  assert.equal(flow.baseAmount,1);
+  assert.equal(flow.jar.blender!.basePour,undefined);
+  flow.addFruit();
+  const second=fruit(1);
+  assert.equal(flow.stage,'blend');
+  const b=flow.jar.blender!;
+  assert.equal(b.base,'coconut');
+  assert.deepEqual(b.fruits.map(f=>f.id),[first,second]);
+  flow.motor(true);step(17);flow.motor(false);
+  const paused=b.blendProgress;
+  step(32);
+  assert.equal(b.blendProgress,paused);
+  flow.motor(true);step(140);
+  assert.equal(b.blendProgress,100);
+  assert.ok(!b.running && !b.overblended);
+  flow.takeJug();
+  assert.equal(flow.stage,'pour');
+  for(let i=0;i<16;i++) flow.pour(.05,.9);
+  flow.serve();
+  assert.equal(game.servedCount,0);
+  for(let i=0;i<15;i++) flow.pour(.05,0);
+  const level=flow.fill;
+  for(let i=0;i<10;i++) flow.pour(.05,0);
+  assert.ok(level>0 && level<1 && level===flow.fill);
+  flow=new DrinkFlow(game,atlas);
+  assert.ok(flow.start());
+  assert.equal(flow.stage,'pour');
+  assert.equal(flow.fill,level);
+  assert.equal(flow.tilt,0);
+  flow.serve();
+  assert.equal(game.chef.holding?.kind,'cup_filled');
+  for(let i=0;i<55;i++) flow.pour(.05,1);
+  assert.equal(flow.fill,1);
+  flow.serve();flow.serve();
+  assert.equal(game.servedCount,1);
+  assert.deepEqual(game.lastServed?.config.fruits.map(f=>f.id),[first,second]);
+});
+
+test('a rinsed fruit can use another board without replacing the fruit waiting on the first',()=>{
+  const game=createKitchenGame(atlas,'free');
+  const first=getTile(game,2,3)!;
+  first.item={kind:'whole_fruit',fruitId:game.crateFruits[0],rinsed:false};
+  const flow=new DrinkFlow(game,atlas);
+  assert.ok(flow.start());
+  assert.equal(flow.stage,'cut');
+  game.chef.holding={kind:'whole_fruit',fruitId:game.crateFruits[1],rinsed:true};
+  const resumed=new DrinkFlow(game,atlas);
+  assert.ok(resumed.start());
+  resumed.cut();
+  assert.equal(first.item.fruitId,game.crateFruits[0]);
+  const other=resumed.board.item;
+  assert.ok(other?.kind==='whole_fruit' && other.fruitId===game.crateFruits[1]);
 });
 
 test('full Overcooked kitchen workflow: crate -> sink -> chop -> blender -> cup -> serve', () => {
@@ -162,7 +395,7 @@ test('full Overcooked kitchen workflow: crate -> sink -> chop -> blender -> cup 
   interactPrimary(game, atlas, chop);
   assert.equal(chop.item?.kind, 'whole_fruit');
 
-  const pieces=slicePiece(block(chop.item!.fruitId),[[-2,0],[2,0]])!;
+  const pieces=diceFruit(block(chop.item!.fruitId));
   chop.item=null;chop.board={pieces,revision:1};
   assert.ok(takeCutPieces(game,chop,new Set(pieces)));
   interactPrimary(game, atlas, blender);

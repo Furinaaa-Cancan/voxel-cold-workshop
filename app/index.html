@@ -35,6 +35,7 @@
 
     <div class="hud-right">
       <div class="hud-buttons">
+        <button id="make-btn" class="hud-btn" type="button">做一杯</button>
         <button id="crates-btn" class="hud-btn" type="button">图鉴</button>
         <button id="card-btn" class="hud-btn" type="button">小册子</button>
         <button id="hud-settings-btn" class="hud-btn" type="button">设置</button>
@@ -46,11 +47,31 @@
   <footer class="hud-bottom">
     <div class="bench-actions">
       <button id="bench-leave" class="pad-btn" type="button">退后</button>
+      <button id="bench-sweep" class="pad-btn" type="button" aria-pressed="false" hidden>用刀面</button>
       <button id="bench-release" class="pad-btn" type="button" hidden>放下刀</button>
       <button id="bench-serve" class="pad-btn" type="button" hidden>端盘</button>
     </div>
     <button id="action-hint" class="action-hint" type="button" hidden></button>
   </footer>
+
+  <section id="craft" hidden aria-label="手作">
+    <div class="craft-id"><span id="craft-no"></span><strong id="craft-name"></strong></div>
+    <div class="craft-tools">
+      <button id="craft-atlas" type="button"></button>
+      <button id="craft-roam" type="button"></button>
+    </div>
+    <div id="craft-targets"></div>
+    <div class="craft-caption">
+      <div class="craft-actions">
+        <button id="craft-add" type="button"></button>
+        <button id="craft-next" type="button"></button>
+      </div>
+      <div id="craft-hint" role="status"></div>
+      <div id="craft-meter" hidden><i></i></div>
+    </div>
+    <div id="craft-film" aria-hidden="true"></div>
+  </section>
+  <canvas id="dissolve" aria-hidden="true" hidden></canvas>
 
   <!-- SERENE MINIMAL TITLE SCREEN OVER LIVE 3D SUNSET COOL CORNER -->
   <div id="title-overlay" class="title-overlay">
@@ -65,7 +86,9 @@
         <div class="logo-sub" id="title-heading">街角冷饮工坊</div>
       </div>
       <nav class="title-nav" aria-label="Main Menu">
-        <a id="start-pair" class="title-action primary" href="./drink-card.html">给照片做配卡</a>
+        <button id="start-make" class="title-action primary" type="button">亲手做一杯</button>
+        <span class="title-sep" aria-hidden="true">·</span>
+        <a id="start-pair" class="title-action" href="./drink-card.html">给照片做配卡</a>
         <span class="title-sep" aria-hidden="true">·</span>
         <button id="start-board" class="title-action" type="button">切水果</button>
         <span class="title-sep" aria-hidden="true">·</span>
@@ -137,7 +160,9 @@
       </div>
       <div class="creation-body">
         <div class="postcard-stage">
-          <canvas id="postcard-canvas" class="postcard-canvas"></canvas>
+          <div class="booklet-leaf">
+            <canvas id="postcard-canvas" class="postcard-canvas" width="900" height="1240"></canvas>
+          </div>
           <div class="booklet-pager" role="tablist" aria-label="Booklet Pages">
             <button id="page-prev" class="pager-arrow" type="button" aria-label="Previous Page">‹</button>
             <button type="button" class="pager-tab active" data-page="0" id="tab-p0">封面</button>

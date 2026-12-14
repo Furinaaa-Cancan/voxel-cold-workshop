@@ -3,6 +3,7 @@ import { drawGlassSample } from './ui/pixelBar.js';
 import { detectLocale } from './i18n/translations.js';
 import { rgbToHex } from './simulation/engine.js';
 import { drawDrinkPrint, type DrinkLook, type Glassware } from './ui/drinkPrint.js';
+import { loadBookletPhotos } from './ui/bookletPhotos.js';
 
 const zh = detectLocale() === 'zh';
 const t = (cn: string, en: string) => zh ? cn : en;
@@ -145,11 +146,8 @@ function photoPalette(img: HTMLImageElement): string[] {
 
 let referenceUrl = '';
 let photoVersion = 0;
-photo.onchange = async () => {
-  const file = photo.files?.[0];
-  if (!file) return;
+async function showReference(url:string, fromBook:boolean) {
   const version = ++photoVersion;
-  const url = URL.createObjectURL(file);
   const image = new Image();
   image.src = url;
   try {
@@ -159,20 +157,34 @@ photo.onchange = async () => {
     URL.revokeObjectURL(referenceUrl);
     referenceUrl = url;
     reference.src = url;
-    reference.alt = t('用于搭配的原照','Your reference photo');
+    reference.alt = fromBook ? t('手作小册子的成品照','Finished drink from your booklet') : t('用于搭配的原照','Your reference photo');
     reference.hidden = remove.hidden = false;
     element('proof-sheet').classList.add('paired');
     photoColors.replaceChildren();
     for (const hex of colors) swatch(photoColors,hex,t('照片取色 ','Photo color ')+hex);
     sampled.hidden = colors.length === 0;
-    picker.textContent = t('换一张照片','Change reference photo');
+    picker.textContent = fromBook ? t('换成自己的照片','Use your own photo') : t('换一张照片','Change reference photo');
     status.textContent = '';
   } catch {
     URL.revokeObjectURL(url);
     if (version === photoVersion) status.textContent = t('浏览器无法读取这张照片，请试试 JPG 或 PNG。','Could not read this photo. Try a JPEG or PNG.');
   }
   if (version === photoVersion) photo.value = '';
+}
+photo.onchange = () => {
+  const file = photo.files?.[0];
+  if (file) void showReference(URL.createObjectURL(file),false);
 };
+// Resolve only local album entries. A file picked while the album opens
+// always wins, and no image bytes are passed in the link.
+const book = imported.get('book');
+if (hasRecipe && book && /^z-\d+$/.test(book)) {
+  void loadBookletPhotos(book).then(album=>{
+    if (!photoVersion && album && /^data:image\/(jpeg|png);base64,/.test(album.heroSnapshot)) {
+      void showReference(album.heroSnapshot,true);
+    }
+  });
+}
 remove.onclick = () => {
   photoVersion++;
   URL.revokeObjectURL(referenceUrl);

@@ -29,7 +29,7 @@ export async function fruitForBoard(fruit:FruitEntry,rinsed:boolean):Promise<Pie
     }
   });
   if(!cells.length) throw new Error('Empty fruit mesh');
-  const piece=centerPiece({fruitId:fruit.id,flesh:fruit.flesh[0]??'#eeba82',rinsed,cells,fraction:1,cuts:0,x:0,y:0});
+  const piece=centerPiece({fruitId:fruit.id,flesh:fruit.flesh[0]??'#eeba82',fleshPalette:fruit.flesh,rinsed,cells,fraction:1,cuts:0,x:0,y:0});
   piece.x=piece.y=0;
   return turnPiece(turnPiece(piece,[0,1,0],.43),[1,0,0],.18);
 }
@@ -38,24 +38,31 @@ export function cutMesh(piece:Piece):THREE.Mesh {
   const pos:number[]=[], colors:number[]=[], normals:number[]=[];
   const palette=new Map<string,THREE.Color>();
   for(const cell of piece.cells) for(const face of cell) {
-    if(face.hidden) continue;
     const v=face.vertices;
-    let c=palette.get(face.color);
-    if(!c) {c=new THREE.Color(face.color);palette.set(face.color,c);}
-    for(let i=1;i<v.length-1;i++) {
-      const a=v[0],b=v[i],d=v[i+1];
-      const n=cross([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[d[0]-a[0],d[1]-a[1],d[2]-a[2]]);
-      const size=Math.hypot(...n);
-      if(size<1e-10) continue;
-      pos.push(...a,...b,...d);
-      for(let k=0;k<3;k++) {normals.push(n[0]/size,n[1]/size,n[2]/size);colors.push(c.r,c.g,c.b);}
+    const a=v[0],b=v[1],d=v[3];
+    const du:V=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],dv:V=[d[0]-a[0],d[1]-a[1],d[2]-a[2]];
+    const n=cross(du,dv),length=Math.hypot(...n);
+    if(length<1e-10) continue;
+    const emit=(quad:V[],tint:string)=>{
+      let c=palette.get(tint);
+      if(!c) {c=new THREE.Color(tint);palette.set(tint,c);}
+      for(const i of [0,1,2,0,2,3]) {
+        pos.push(...quad[i]);normals.push(n[0]/length,n[1]/length,n[2]/length);colors.push(c.r,c.g,c.b);
+      }
+    };
+    if(!face.texels) {emit(v,face.color);continue;}
+    const point=(x:number,y:number):V=>[a[0]+du[0]*x+dv[0]*y,a[1]+du[1]*x+dv[1]*y,a[2]+du[2]*x+dv[2]*y];
+    for(let row=0;row<3;row++) for(let col=0;col<3;col++) {
+      emit([point(col/3,row/3),point((col+1)/3,row/3),point((col+1)/3,(row+1)/3),point(col/3,(row+1)/3)],face.texels[row*3+col]);
     }
   }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
-  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78,flatShading:true}));
+  // Quads already have independent face normals. Reuse the standard voxel
+  // material program instead of compiling a derivative-based one on first cut.
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78}));
   mesh.userData.cutDisposables=true;
   return mesh;
 }
