@@ -1,6 +1,6 @@
 import { Group, Mesh, Vector3 } from 'three';
 import { poseLeg } from '../scene/legPose.ts';
-import { HIP_OFFSET } from './gait.ts';
+import { HIP_OFFSET, WALK_SPEED } from './gait.ts';
 import { KnifePress, peelResistance } from './knifePress.ts';
 import { DrinkFlow, PlateLift } from './drinkFlow.ts';
 import { plateLanding, type PlateFootprint } from './fruitPlate.ts';
@@ -446,8 +446,8 @@ test('walking and release cover the same distance at 10–120 Hz, including diag
       for (let i = 0; i < hz; i++) stepKitchen(game, atlas, 1 / hz, { moveX, moveZ: 1 });
       const distance = Math.hypot(c.x - 6, c.z - 8);
       distances.push(distance);
-      assert.ok(distance > 2.2 && distance < 2.4);
-      assert.equal(game.events.filter(e => e.type === 'footstep').length, 4);
+      assert.ok(distance > 1.66 && distance < 1.68);
+      assert.equal(game.events.filter(e => e.type === 'footstep').length, 3);
       for (let i = 0; i < hz; i++) stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
       assert.equal(Math.hypot(c.vx, c.vz), 0);
       assert.ok(Math.hypot(c.x - 6, c.z - 8) - distance < 0.15);
@@ -465,7 +465,7 @@ test('planted heel and toe stay fixed through straight walks, slow steps and tur
       const game = createKitchenGame(atlas, 'free');
       const c = game.chef;
       Object.assign(c, { x: 2, z: 12.15, y: -0.16, facing: Math.PI / 2 });
-      let support = '', contacts = 0, maxLift = 0;
+      let support = '', contacts = 0, maxLift = 0, lastContact = -1;
       let heel = new Vector3(), toe = new Vector3();
       for (let i = 0; i < 120; i++) {
         const angle = turn ? 0.55 * Math.sin(i / 18) : 0;
@@ -483,6 +483,11 @@ test('planted heel and toe stay fixed through straight walks, slow steps and tur
         const sounds = game.events.splice(0).filter(e => e.type === 'footstep');
         if (g.support !== support) {
           if (support) {
+            // At 60 Hz, full and half speed take 22 and 32 frames per step.
+            if (lastContact >= 0) {
+              assert.ok(Math.abs(i - lastContact - (speed === 1 ? 22 : 32)) <= 1);
+            }
+            lastContact = i;
             contacts++;
             assert.deepEqual(sounds, [{type: 'footstep', x: planted.x, z: planted.z}]);
           }
@@ -495,8 +500,8 @@ test('planted heel and toe stay fixed through straight walks, slow steps and tur
           assert.ok(heel.distanceTo(at(-0.045)) < 1e-8 && toe.distanceTo(at(0.105)) < 1e-8);
         }
       }
-      assert.ok(maxLift > 0.06);
-      assert.equal(contacts, speed === 1 ? 8 : 6);
+      assert.ok(maxLift > 0.06 && maxLift < 0.09);
+      assert.equal(contacts, speed === 1 ? 5 : 4);
     }
   }
 });
@@ -529,7 +534,7 @@ test('easing off to a tiny stick input shortens the stride without leaving a sho
   for (let i = 0; i < 180; i++) {
     stepKitchen(game, atlas, 1 / 60, {moveX: i < 60 ? 1 : 0.03, moveZ: 0});
     if (game.events.splice(0).some(e => e.type === 'footstep')) sinceContact = 0;
-    assert.ok(++sinceContact <= 30);
+    assert.ok(++sinceContact <= 41); // 0.68 seconds at 60 Hz, rounded up
     if (i >= 120) assert.ok(c.gait && Math.max(c.gait.left.lift, c.gait.right.lift) < 0.015);
   }
   triggerJump(game);
@@ -543,7 +548,7 @@ test('half stick input moves at half pace, while a dash is still distinct', () =
   game.chef.z = 8;
   const half = { moveX: 0, moveZ: 0.5 };
   for (let i = 0; i < 60; i++) stepKitchen(game, atlas, 1 / 60, half);
-  assert.ok(Math.abs(game.chef.vz - 1.225) < 0.01);
+  assert.ok(Math.abs(game.chef.vz - 0.9) < 0.01);
   triggerDash(game);
   stepKitchen(game, atlas, 0.1, half);
   assert.ok(game.chef.vz > 5);
@@ -557,10 +562,11 @@ test('clicking along a straight aisle maintains pace through cells and stops on 
     c.x = 1.5;
     c.z = 5.5;
     commandChefToTile(game, 10, 5);
-    for (let i = 0; i < 5 * hz; i++) {
+    const walkTime = 9 / WALK_SPEED + 0.5; // allow for starting and braking
+    for (let i = 0; i < walkTime * hz; i++) {
       const x = c.x;
       stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
-      if (x > 2.3 && x < 9.7) assert.ok((c.x - x) * hz > 2.4);
+      if (x > 2.3 && x < 9.7) assert.ok(Math.abs((c.x - x) * hz - WALK_SPEED) < 0.01);
       assert.ok(c.x <= 10.51);
     }
     assert.ok(Math.abs(c.x - 10.5) < 0.05);
@@ -781,12 +787,13 @@ test('outdoor click-to-walk routes smoothly onto the patio and street crosswalk'
   game.chef.x = 6.0;
   game.chef.z = 8.0; // world (0, 4.5)
   commandChefToWorldPoint(game, 2.5, 9.5); // world (2.5, 9.5) -> grid (8.5, 13.0)
-  for (let i = 0; i < 60; i++) {
+  const walkTime = Math.hypot(2.5, 5) / WALK_SPEED + 0.5;
+  for (let i = 0; i < walkTime / 0.04; i++) {
     stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0 });
   }
   const wx = game.chef.x - game.width / 2;
   const wz = game.chef.z - game.height / 2;
-  assert.ok(Math.hypot(wx - 2.5, wz - 9.5) < 0.35, `Expected chef near outdoor target (2.5, 9.5), got (${wx}, ${wz})`);
+  assert.ok(Math.hypot(wx - 2.5, wz - 9.5) < 0.05, `Expected chef near outdoor target (2.5, 9.5), got (${wx}, ${wz})`);
 });
 
 test('walking out from spawn routes around the pass and back to the selected crate', () => {
