@@ -13,6 +13,7 @@ import { loadNormalizedFruitModel } from '../catalog/atlas.ts';
 import {
   GRID_H,
   GRID_W,
+  WALK_SPEED,
   buildBlenderMixConfig,
   getFacingTile,
   getGroundHeight,
@@ -1215,14 +1216,13 @@ export class KitchenScene {
     }
 
     // 1. Voxel Chef locomotion, jump squash/stretch, contact shadow, bouncy toque & holding pose
-    const speedMag = Math.hypot(state.chef.vx, state.chef.vz);
-    const speedRatio = Math.min(1.4, speedMag / 5.3);
-    const moving = speedMag > 0.16;
+    const speedRatio = Math.min(1.4, chefSpd / WALK_SPEED);
+    const moving = chefSpd > 0.08;
     const groundY = getGroundHeight(cx, cz);
     const airHeight = Math.max(0, state.chef.y - groundY);
     const walkBob =
       state.chef.grounded && moving
-        ? Math.abs(Math.sin(state.chef.walkCycle)) * 0.08 * Math.min(1, speedRatio)
+        ? Math.sin(state.chef.walkCycle) ** 2 * 0.045 * Math.min(1, speedRatio)
         : 0;
     const idleBreath = state.chef.grounded && !moving ? Math.sin(nowSec * 2.5) * 0.011 : 0;
 
@@ -1257,7 +1257,7 @@ export class KitchenScene {
     const isSeated = state.chef.seated !== null;
     const targetSwing = !state.chef.grounded
       ? 0.28
-      : Math.sin(state.chef.walkCycle) * 0.46 * Math.min(1.15, speedRatio);
+      : Math.cos(state.chef.walkCycle) * 0.56 * Math.min(1.15, speedRatio);
     const limbEase = 1 - Math.exp(-18 * dt);
     const targetLegL = isSeated ? -1.28 : targetSwing;
     const targetLegR = isSeated ? -1.28 : -targetSwing;
@@ -1294,7 +1294,7 @@ export class KitchenScene {
     this.fpHandAnchor.visible = isFP && !closeup && state.chef.holding !== null;
     if (this.fpHandAnchor.visible) {
       this.fpHandAnchor.position.set(
-        0.36 + (moving ? Math.cos(state.chef.walkCycle * 0.5) * 0.022 * Math.min(1, speedRatio) : 0),
+        0.36 + (moving ? Math.sin(state.chef.walkCycle) * 0.016 * Math.min(1, speedRatio) : 0),
         -0.34 + walkBob * 0.35 + Math.sin(bounce * Math.PI) * 0.08 - landSquashAmt * 0.22,
         -0.72 + Math.sin(bounce * Math.PI) * 0.06,
       );
@@ -1597,10 +1597,17 @@ export class KitchenScene {
       const pitch = Math.max(0.24, Math.min(1.22, this.camPitch));
       const seatZoom = state.chef.seated ? 0.80 : 1.0;
       const dist = (this.width / Math.max(1, this.height) < 1.1 ? 25.0 : 21.4) * this.camZoom * seatZoom;
-      // Gently follow chef further when exploring the outer street & pocket park (or centered when seated!)
-      const edge=Math.max(-cx-6.5,cz-3.6,cx-8.0);
-      const followW=state.chef.seated ? .92 : .36+.32*Math.max(0,Math.min(1,edge/2));
-      desiredTarget.set(cx * followW + (state.chef.seated ? 0 : 0.4), Math.max(0.55, state.chef.y + 0.78), cz * followW + (state.chef.seated ? 0 : 0.2));
+      // Bound screen-space drift instead of multiplying the whole position by a
+      // changing follow weight. The camera must never overtake a walker at the door.
+      const halfHeight = dist * Math.tan(desiredFov * Math.PI / 360);
+      const sideLimit = halfHeight * this.camera.aspect * 0.56;
+      const depthLimit = halfHeight * 0.58;
+      const sin = Math.sin(this.camYaw), cos = Math.cos(this.camYaw);
+      const x = state.chef.seated ? 0 : cx * 0.64 - 0.4;
+      const z = state.chef.seated ? 0 : cz * 0.64 - 0.2;
+      const side = sideLimit * Math.tanh((x * cos - z * sin) / sideLimit);
+      const depth = depthLimit * Math.tanh((x * sin + z * cos) / depthLimit);
+      desiredTarget.set(cx - side * cos - depth * sin, Math.max(0.55, state.chef.y + 0.78), cz + side * sin - depth * cos);
       desiredPos.set(
         desiredTarget.x - Math.sin(this.camYaw) * dist * Math.cos(pitch) + sx,
         desiredTarget.y + Math.sin(pitch) * dist + syShake,

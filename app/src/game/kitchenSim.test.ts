@@ -2,7 +2,7 @@ import { KnifePress, peelResistance } from './knifePress.ts';
 import { DrinkFlow, PlateLift } from './drinkFlow.ts';
 import { plateLanding, type PlateFootprint } from './fruitPlate.ts';
 import { orientedCell, diceFruit, canDice, volume, turnPiece, type Piece, type V } from './fruitCuts.ts';
-import {encodeMixToParams,decodeMixFromParams} from '../simulation/engine.ts';
+import {describeTexture,encodeMixToParams,decodeMixFromParams} from '../simulation/engine.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +25,7 @@ import {
   throwHeldItem,
   takeCutPieces,
   buildBlenderMixConfig,
+  blenderTextureKey,
   triggerDash,
   triggerJump,
 } from './kitchenSim.ts';
@@ -431,6 +432,83 @@ test('full Overcooked kitchen workflow: crate -> sink -> chop -> blender -> cup 
   assert.ok(game.unlockedFamilies.includes('strawberry'));
 });
 
+test('walking and release cover the same distance at 10–120 Hz, including diagonals', () => {
+  const distances: number[] = [];
+  for (const hz of [10, 20, 30, 60, 120]) {
+    for (const moveX of [0, 1]) {
+      const game = createKitchenGame(atlas, 'free');
+      const c = game.chef;
+      c.x = 6;
+      c.z = 8;
+      for (let i = 0; i < hz; i++) stepKitchen(game, atlas, 1 / hz, { moveX, moveZ: 1 });
+      const distance = Math.hypot(c.x - 6, c.z - 8);
+      distances.push(distance);
+      assert.ok(distance > 2.2 && distance < 2.4);
+      assert.equal(game.events.filter(e => e.type === 'footstep').length, 2);
+      for (let i = 0; i < hz; i++) stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
+      assert.equal(Math.hypot(c.vx, c.vz), 0);
+      assert.ok(Math.hypot(c.x - 6, c.z - 8) - distance < 0.15);
+    }
+  }
+  assert.ok(Math.max(...distances) - Math.min(...distances) < 0.005);
+});
+
+test('half stick input moves at half pace, while a dash is still distinct', () => {
+  const game = createKitchenGame(atlas, 'free');
+  game.chef.z = 8;
+  const half = { moveX: 0, moveZ: 0.5 };
+  for (let i = 0; i < 60; i++) stepKitchen(game, atlas, 1 / 60, half);
+  assert.ok(Math.abs(game.chef.vz - 1.225) < 0.01);
+  triggerDash(game);
+  stepKitchen(game, atlas, 0.1, half);
+  assert.ok(game.chef.vz > 5);
+});
+
+test('clicking along a straight aisle maintains pace through cells and stops on target', () => {
+  for (const hz of [10, 30, 60, 120]) {
+    const game = createKitchenGame(atlas, 'free');
+    const c = game.chef;
+    c.x = 1.5;
+    c.z = 5.5;
+    commandChefToTile(game, 10, 5);
+    for (let i = 0; i < 5 * hz; i++) {
+      const x = c.x;
+      stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
+      if (x > 2.3 && x < 9.7) assert.ok((c.x - x) * hz > 2.4);
+      assert.ok(c.x <= 10.51);
+    }
+    assert.ok(Math.abs(c.x - 10.5) < 0.05);
+    assert.equal(c.path.length, 0);
+    assert.equal(c.vx, 0);
+  }
+});
+
+test('a blocked chef neither walks in place nor interacts through a barrier', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const c = game.chef;
+  c.x = 1.5;
+  c.z = 1.5;
+  const north = { moveX: 0, moveZ: -1 };
+  for (let i = 0; i < 20; i++) stepKitchen(game, atlas, 0.05, north);
+  const phase = c.walkCycle;
+  game.events.length = 0;
+  for (let i = 0; i < 40; i++) stepKitchen(game, atlas, 0.05, north);
+  assert.equal(c.walkCycle, phase);
+  assert.equal(c.vz, 0);
+  assert.ok(!game.events.some(e => e.type === 'footstep'));
+  c.z = 2.5;
+  commandChefToTile(game, 1, 0);
+  setWorldColliders([{kind:'box', cx:-4.5, cz:-1.5, hw:0.75, hd:0.1}]);
+  try {
+    for (let i = 0; i < 30; i++) stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: 0 });
+    assert.equal(c.path.length, 0);
+    assert.equal(c.interactGoal, null);
+    assert.equal(c.holding, null);
+  } finally {
+    setWorldColliders([]);
+  }
+});
+
 test('chef movement slides cleanly and respects counter collisions + dash', () => {
   const game = createKitchenGame(atlas, 'free');
   const startX = game.chef.x;
@@ -443,6 +521,19 @@ test('chef movement slides cleanly and respects counter collisions + dash', () =
     stepKitchen(game, atlas, 0.05, { moveX: 0, moveZ: -1 });
   }
   assert.ok(game.chef.z >= 1.25, `Chef walked into wall: z=${game.chef.z}`);
+});
+
+test('the texture shown while blending matches the served recipe at every threshold', () => {
+  const b = getTile(createKitchenGame(atlas, 'free'), 6, 3)!.blender!;
+  b.fruits.push({id:'AV-01_hass', parts:1});
+  for (const base of ['ice', 'milk'] as const) {
+    b.base = base;
+    for (let progress = 15; progress <= 100; progress += 0.25) {
+      b.blendProgress = progress;
+      const {blend, ice} = buildBlenderMixConfig(b);
+      assert.equal(blenderTextureKey(progress), describeTexture(blend, ice).key);
+    }
+  }
 });
 
 test('blender flags overblended if left running unattended', () => {
@@ -568,10 +659,12 @@ test('ground elevation steps cleanly off sidewalk curb onto asphalt crosswalk an
   game.chef.x = 6.0; // world x = 0
   game.chef.z = 10.2; // world z = 6.7 (on sidewalk)
   let minStreetY = 0;
-  for (let i = 0; i < 40; i++) {
+  // Cross the full street at walking pace, including room to settle on the far curb.
+  for (let i = 0; i < 80 && game.chef.z - game.height / 2 < 12; i++) {
     stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 1 });
     if (game.chef.y < minStreetY) minStreetY = game.chef.y;
   }
+  assert.ok(game.chef.z - game.height / 2 >= 12, 'Chef never reached the opposite sidewalk');
   assert.ok(minStreetY < -0.12, `Chef should step down onto asphalt street (-0.16) while crossing, got minY=${minStreetY}`);
   assert.ok(Math.abs(game.chef.y) < 0.02, `Chef should step cleanly back up onto South Pocket Park sidewalk, got y=${game.chef.y}`);
 });
@@ -605,6 +698,45 @@ test('outdoor click-to-walk routes smoothly onto the patio and street crosswalk'
   const wx = game.chef.x - game.width / 2;
   const wz = game.chef.z - game.height / 2;
   assert.ok(Math.hypot(wx - 2.5, wz - 9.5) < 0.35, `Expected chef near outdoor target (2.5, 9.5), got (${wx}, ${wz})`);
+});
+
+test('walking out from spawn routes around the pass and back to the selected crate', () => {
+  setWorldColliders([{kind: 'circle', cx: -2.5, cz: 5.5, r: 0.65}]);
+  try {
+    for (const hz of [10, 60, 120]) {
+      const game = createKitchenGame(atlas, 'free');
+      const c = game.chef;
+      commandChefToWorldPoint(game, 0, 8);
+      for (let i = 0; i < hz * 6; i++) {
+        stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
+        assert.ok(c.z < 6 || c.z >= 7 || c.x < 4 || c.x >= 9, 'Crossed the serving counter');
+      }
+      assert.ok(Math.hypot(c.x - 6, c.z - 11.5) < 0.05);
+      commandChefToTile(game, 2, 0);
+      for (let i = 0; i < hz * 8; i++) stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
+      assert.equal(c.holding?.kind, 'whole_fruit');
+      assert.equal(game.events.filter(e => e.type === 'pickup').length, 1);
+    }
+  } finally {
+    setWorldColliders([]);
+  }
+});
+
+test('a tap at a bollard edge adjusts the destination, a blocked tap cancels stale interactions', () => {
+  setWorldColliders([{kind: 'circle', cx: -2.5, cz: 7, r: 0.24}]);
+  try {
+    const game = createKitchenGame(atlas, 'free');
+    commandChefToWorldPoint(game, -3, 7);
+    for (let i = 0; i < 150; i++) stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 0 });
+    assert.ok(Math.hypot(game.chef.x - 3, game.chef.z - 10.5) < 0.15);
+    commandChefToTile(game, 1, 0);
+    assert.ok(game.chef.interactGoal);
+    commandChefToWorldPoint(game, -2.5, 7);
+    assert.equal(game.chef.path.length, 0);
+    assert.equal(game.chef.interactGoal, null);
+  } finally {
+    setWorldColliders([]);
+  }
 });
 
 test('anti-stuck safety push-out frees chef if a dynamic NPC brushes into their footprint', () => {

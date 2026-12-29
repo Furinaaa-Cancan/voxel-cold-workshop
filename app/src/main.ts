@@ -19,6 +19,7 @@ import {
   type SavedBookletRecord,
 } from './ui/craftBooklet.js';
 import {
+  MAX_FRAME_TIME,
   blenderTextureKey,
   commandChefToTile,
   commandChefToWorldPoint,
@@ -719,31 +720,73 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('keyup', (e) => {
-    keys.delete(e.code);
+    const pressed = keys.delete(e.code);
     if(craft.active()) {if(e.code==='Space') craft.release(false,-1);return;}
     if (knife.active()) return;
-    if (e.code === 'KeyQ') {
+    if (pressed && e.code === 'KeyQ') {
       scene.setThrowPreview(false);
-      if (!onTitleScreen && el('crates-modal').hidden && el('creation-modal').hidden) {
+      if (!onTitleScreen && el('settings-modal').hidden && el('crates-modal').hidden && el('creation-modal').hidden) {
         throwHeldItem(game);
       }
     }
   });
 
-  // Prevent stuck movement keys if window loses focus while walking
-  window.addEventListener('pointercancel', () => {knife.cancel();craft.release();});
+  // A slow orbit can span dozens of events without a single large pointer delta.
+  let drag: { id: number; button: number; x: number; y: number; orbit: boolean } | null = null;
+  const dragSlop = (e: PointerEvent) => e.pointerType === 'touch' ? 9 : 5;
+  const stick = el('walk-stick');
+  let stickPointer: number | null = null;
+  let stickX = 0, stickY = 0;
+  function moveStick(e: PointerEvent): void {
+    if (e.pointerId !== stickPointer) return;
+    const rect = stick.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+    const radius = Math.hypot(x, y);
+    const strength = Math.max(0, Math.min(1, (radius - 5) / 23));
+    stickX = strength * x / (radius || 1);
+    stickY = strength * y / (radius || 1);
+    stick.style.setProperty('--x', stickX * 28 + 'px');
+    stick.style.setProperty('--y', stickY * 28 + 'px');
+  }
+  function resetStick(): void {
+    stickPointer = null;
+    stickX = stickY = 0;
+    stick.style.removeProperty('--x');
+    stick.style.removeProperty('--y');
+  }
+  stick.addEventListener('pointerdown', e => {
+    if (stickPointer !== null) return;
+    stickPointer = e.pointerId;
+    stick.setPointerCapture(e.pointerId);
+    moveStick(e);
+  });
+  stick.addEventListener('pointermove', moveStick);
+  stick.addEventListener('lostpointercapture', e => {
+    if (e.pointerId === stickPointer) resetStick();
+  });
+
+  function resetControls(): void {
+    drag = null;
+    resetStick();
+    keys.clear();
+    scene.setThrowPreview(false);
+  }
+
+  window.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === stickPointer) {
+      resetStick();
+      return;
+    }
+    if (e.pointerId === drag?.id) drag = null;
+    knife.cancel();
+    craft.release(true, e.pointerId);
+  });
   window.addEventListener('blur', () => {
     knife.cancel();
     craft.release();
-    keys.clear();
+    resetControls();
   });
-
-  // Smooth 360-degree left/right drag-to-orbit + universal indoor/outdoor click-to-walk & quick right-click throw!
-  let dragging = false;
-  let dragButton = 0;
-  let dragMoved = false;
-  let lastPtrX = 0;
-  let lastPtrY = 0;
 
   host.addEventListener('pointerdown', (e) => {
     if (knife.active()) { unlockAudio(); knife.pointerDown(e); return; }
@@ -763,29 +806,28 @@ async function boot(): Promise<void> {
       }
       return;
     }
-    if (e.button !== 0 && e.button !== 2) return;
-    dragging = true;
-    dragButton = e.button;
-    dragMoved = false;
-    lastPtrX = e.clientX;
-    lastPtrY = e.clientY;
+    if (drag || (e.button !== 0 && e.button !== 2)) return;
+    drag = { id: e.pointerId, button: e.button, x: e.clientX, y: e.clientY, orbit: false };
   });
 
   window.addEventListener('pointermove', (e) => {
     if (knife.active()) { knife.pointerMove(e); return; }
     if(craft.active()) {craft.move(e);return;}
+    if (e.pointerId === stickPointer) return;
     if (onTitleScreen) {
       const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
       scene.setTitleParallax(nx, ny);
       return;
     }
-    if (dragging) {
-      const dx = e.clientX - lastPtrX;
-      const dy = e.clientY - lastPtrY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
-      lastPtrX = e.clientX;
-      lastPtrY = e.clientY;
+    if (drag) {
+      if (e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.orbit && Math.hypot(dx, dy) < dragSlop(e)) return;
+      drag.orbit = true;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
       const isFP = scene.getCameraMode() === 'first';
       scene.rotateCamera(-dx * 0.0056, (isFP ? -dy : dy) * 0.0044);
       return;
@@ -800,10 +842,11 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerup', (e) => {
     if (knife.active()) { knife.pointerUp(e); return; }
     if(craft.active()) {craft.release(false,e.pointerId);return;}
-    if (!dragging) return;
-    dragging = false;
-    if (dragMoved) return;
-    if (dragButton === 2) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const gesture = drag;
+    drag = null;
+    if (gesture.orbit || Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) >= dragSlop(e)) return;
+    if (gesture.button === 2) {
       const hit = scene.pickTileAt(e.clientX, e.clientY);
       if (hit && scene.getCameraMode() !== 'first') {
         game.chef.facing = Math.atan2(hit.x + 0.5 - game.chef.x, hit.z + 0.5 - game.chef.z);
@@ -822,6 +865,9 @@ async function boot(): Promise<void> {
     } else {
       commandChefToWorldPoint(game, target.wx, target.wz);
     }
+    if (!game.chef.path.length) {
+      showToast(zh() ? '这里走不到，请点旁边的空地' : 'Path blocked. Try a nearby open spot.');
+    }
   });
 
   host.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -836,6 +882,7 @@ async function boot(): Promise<void> {
   );
 
   function togglePhotoMode(force?: boolean): void {
+    resetControls();
     photoMode = force !== undefined ? force : !photoMode;
     document.body.classList.toggle('photo-mode', photoMode);
     el('photo-bar').hidden = !photoMode;
@@ -1093,7 +1140,7 @@ async function boot(): Promise<void> {
   el('start-make').onclick=beginDrink;
   el('make-btn').onclick=()=>{
     unlockAudio();
-    keys.clear();dragging=false;
+    resetControls();
     craft.start(game,craftSteps);
   };
   function startAtBoard():void {
@@ -1104,7 +1151,20 @@ async function boot(): Promise<void> {
     craft.start(game);
   }
   el('start-board').addEventListener('click',startAtBoard);
-  el('start-enter').addEventListener('click', () => enterGameFromTitle());
+  let shownWalkHint = false;
+  function hintWalk(): void {
+    if (shownWalkHint) return;
+    shownWalkHint = true;
+    const touch = matchMedia('(any-pointer: coarse)').matches;
+    showToast(touch
+      ? (zh() ? '左下摇杆走动，拖动画面转视角' : 'Move with the stick. Drag the scene to look around.')
+      : (zh() ? 'WASD 走动，拖动转视角，V 切换视角' : 'WASD to walk · Drag to look · V to change view'));
+  }
+  el('craft-roam').addEventListener('click', hintWalk);
+  el('start-enter').addEventListener('click', () => {
+    enterGameFromTitle();
+    hintWalk();
+  });
   el('start-settings').addEventListener('click', () => {
     unlockAudio();
     synth.playUiTick();
@@ -1209,12 +1269,13 @@ async function boot(): Promise<void> {
 
   // ==================== MAIN LOOP ====================
   let lastNow = performance.now();
+  document.addEventListener('visibilitychange', () => { lastNow = performance.now(); });
   let lastHudSync = 0;
   let wasOutsideShop = false;
   let lastDoorChimeAt = 0;
 
   function tick(now: number): void {
-    const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+    const dt = Math.min(MAX_FRAME_TIME, Math.max(0, (now - lastNow) / 1000));
     lastNow = now;
 
     // Preserve the last WebGL frame beneath the reader. Page gestures and
@@ -1230,9 +1291,10 @@ async function boot(): Promise<void> {
       !el('settings-modal').hidden ||
       !el('crates-modal').hidden ||
       reading;
+    if (modalOpen && (drag || stickPointer !== null || keys.size)) resetControls();
     if (!modalOpen) {
-      let forwardInput = 0;
-      let rightInput = 0;
+      let forwardInput = -stickY;
+      let rightInput = stickX;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) rightInput += 1;
       if (keys.has('KeyW') || keys.has('ArrowUp')) forwardInput += 1;
@@ -1277,7 +1339,8 @@ async function boot(): Promise<void> {
         } else if (ev.type === 'chop') synth.playSlice(Math.floor(Math.random() * 3));
         else if (ev.type === 'open_board') {
           const board=game.tiles[Math.floor(ev.z)*game.width+Math.floor(ev.x)];
-          keys.clear();dragging=false;knife.open(game,board);
+          resetControls();
+          knife.open(game, board);
         } else if (ev.type === 'rinse_done') {
           synth.playIceClink();
           if(craft.active()) continue;

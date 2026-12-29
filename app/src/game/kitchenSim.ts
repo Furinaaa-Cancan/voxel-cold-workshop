@@ -1,6 +1,7 @@
 import { portionAmount, type Piece, type CutBoard } from './fruitCuts.ts';
 import {
   BASE_LIQUIDS,
+  describeTexture,
   simulateMix,
 } from '../simulation/engine.ts';
 import type {
@@ -143,8 +144,8 @@ export interface ChefState {
   walkCycle: number;
   lastStepHalf: number;
   actionBounce: number;
-  path: Array<{ x: number; z: number }>;
-  interactGoal: { x: number; z: number } | null;
+  path: WalkPoint[];
+  interactGoal: WalkPoint | null;
   seated: {
     wx: number;
     wz: number;
@@ -186,6 +187,9 @@ export interface KitchenGameState {
 
 export const GRID_W = 12;
 export const GRID_H = 7;
+export const WALK_SPEED = 2.45; // tiles per second
+const STEP_LENGTH = 0.92;
+export const MAX_FRAME_TIME = 0.125; // discard long stalls, never replay a background tab
 
 const DEFAULT_CRATES: [string, string, string, string] = [
   'ST-01_florida_brilliance',
@@ -350,115 +354,96 @@ export function spawnKitchenOrder(
   };
 }
 
-/**
- * BFS shortest path on the walkable floor grid around the central island so
- * clicking any station or floor tile smoothly navigates without getting stuck.
- */
-export function commandChefToTile(state: KitchenGameState, gx: number, gz: number): void {
-  const clicked = getTile(state, gx, gz);
-  if (!clicked) return;
+type WalkPoint = { x: number; z: number };
+const NEIGHBORS = [[0, 1], [0, -1], [1, 0], [-1, 0]];
 
-  const isOutside =
-    state.chef.x < 0.2 ||
-    state.chef.x > state.width - 0.2 ||
-    state.chef.z < 0.2 ||
-    state.chef.z > state.height - 0.2;
-
-  // If currently outside the café, enter through the wide open South-Front doorway (grid x=2..3, z=6)
-  // rather than walking blindly into the curved West glass wall!
-  const startX = isOutside
-    ? 2
-    : Math.max(0, Math.min(state.width - 1, Math.floor(state.chef.x)));
-  const startZ = isOutside
-    ? state.height - 1
-    : Math.max(0, Math.min(state.height - 1, Math.floor(state.chef.z)));
-
-  // Determine walkable goal cells (either the clicked floor tile itself, or walkable neighbors of a station)
-  const goalSet = new Set<string>();
-  if (clicked.kind === 'floor') {
-    goalSet.add(`${gx},${gz}`);
-  } else {
-    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      const nb = getTile(state, gx + dx, gz + dz);
-      if (nb && nb.kind === 'floor') goalSet.add(`${nb.x},${nb.z}`);
-    }
+function clearSegment(state: KitchenGameState, from: WalkPoint, to: WalkPoint): boolean {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const steps = Math.ceil(Math.hypot(dx, dz) / 0.2);
+  for (let i = 1; i <= steps; i++) {
+    if (!isWalkable(state, from.x + dx * i / steps, from.z + dz * i / steps)) return false;
   }
-  if (goalSet.size === 0) return;
-
-  const startKey = `${startX},${startZ}`;
-  const entryWaypoints: Array<{ x: number; z: number }> = [];
-  if (isOutside) {
-    // If on the West side of the curved glass wall, round the corner cleanly before entering
-    if (state.chef.x < 0.2 && state.chef.z < state.height + 1.2) {
-      entryWaypoints.push({ x: -1.8, z: state.height + 2.4 });
-      entryWaypoints.push({ x: 2.5, z: state.height + 1.6 });
-    }
-    entryWaypoints.push({ x: startX + 0.5, z: startZ + 0.5 });
-  }
-
-  if (goalSet.has(startKey)) {
-    state.chef.path = entryWaypoints;
-    state.chef.interactGoal = clicked.kind !== 'floor' ? { x: gx, z: gz } : null;
-    return;
-  }
-
-  const queue: Array<[number, number]> = [[startX, startZ]];
-  const parent = new Map<string, string | null>([[startKey, null]]);
-  let foundKey: string | null = null;
-
-  while (queue.length > 0) {
-    const [cx, cz] = queue.shift()!;
-    const ck = `${cx},${cz}`;
-    if (goalSet.has(ck)) {
-      foundKey = ck;
-      break;
-    }
-    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      const nx = cx + dx;
-      const nz = cz + dz;
-      const nk = `${nx},${nz}`;
-      if (parent.has(nk)) continue;
-      const t = getTile(state, nx, nz);
-      if (!t || t.kind !== 'floor') continue;
-      parent.set(nk, ck);
-      queue.push([nx, nz]);
-    }
-  }
-
-  if (!foundKey) return;
-  const rev: Array<{ x: number; z: number }> = [];
-  let cur: string | null = foundKey;
-  while (cur && cur !== startKey) {
-    const [px, pz] = cur.split(',').map(Number);
-    rev.push({ x: px + 0.5, z: pz + 0.5 });
-    cur = parent.get(cur) ?? null;
-  }
-  rev.reverse();
-  state.chef.path = [...entryWaypoints, ...rev];
-  state.chef.interactGoal = clicked.kind !== 'floor' ? { x: gx, z: gz } : null;
+  return true;
 }
 
-/**
- * Click-to-walk anywhere in the world: routes with exact BFS inside the 12x7 kitchen,
- * or glides smoothly toward any outdoor patio, sidewalk, crosswalk, or pocket park point!
- */
+// Use the same footprint on both sides of the entrance. A straight outdoor
+// target can be behind the serving counter, a glass wall or a café table.
+function walkTo(state: KitchenGameState, goals: WalkPoint[], station: KitchenTile | null): void {
+  const chef = state.chef;
+  chef.path = [];
+  chef.interactGoal = null;
+  const targets = goals.filter(p => isWalkable(state, p.x, p.z));
+  if (!targets.length) return;
+  if (chef.seated) standUpFromBench(state);
+  const distance = (p: WalkPoint) => Math.hypot(p.x - chef.x, p.z - chef.z);
+  targets.sort((a, b) => distance(a) - distance(b));
+  const start = {x: chef.x, z: chef.z};
+  const queue = [start];
+  const parent = new Map<WalkPoint, WalkPoint>();
+  const seen = new Set<string>([`${Math.floor(start.x)},${Math.floor(start.z)}`]);
+  for (let i = 0; i < queue.length; i++) {
+    const point = queue[i];
+    const goal = targets.find(t =>
+      (i === 0 || Math.hypot(t.x - point.x, t.z - point.z) <= 1.5) && clearSegment(state, point, t));
+    if (goal) {
+      // Only keep bends. Test every shortcut with the same collision footprint.
+      const path = [goal];
+      let cursor = point;
+      while (cursor !== start) {
+        const prev = parent.get(cursor)!;
+        if (!clearSegment(state, prev, path[0])) path.unshift(cursor);
+        cursor = prev;
+      }
+      chef.path = path;
+      chef.interactGoal = station ? {x: station.x, z: station.z} : null;
+      return;
+    }
+
+    for (const [dx, dz] of NEIGHBORS) {
+      const x = Math.floor(point.x) + dx, z = Math.floor(point.z) + dz;
+      const key = `${x},${z}`;
+      if (seen.has(key)) continue;
+      const next = { x: x + 0.5, z: z + 0.5 };
+      // isWalkable also bounds the search to the playable street block.
+      if (!clearSegment(state, point, next)) continue;
+      seen.add(key);
+      parent.set(next, point);
+      queue.push(next);
+    }
+  }
+}
+
+export function commandChefToTile(state: KitchenGameState, gx: number, gz: number): void {
+  const tile = getTile(state, gx, gz);
+  if (!tile) return;
+  if (tile.kind === 'floor') {
+    walkTo(state, [{x: gx + 0.5, z: gz + 0.5}], null);
+    return;
+  }
+  const goals = NEIGHBORS
+    .map(([dx, dz]) => ({x: gx + dx, z: gz + dz}))
+    .filter(p => getTile(state, p.x, p.z)?.kind === 'floor')
+    .map(p => ({x: p.x + 0.5, z: p.z + 0.5}));
+  walkTo(state, goals, tile);
+}
+
 export function commandChefToWorldPoint(state: KitchenGameState, wx: number, wz: number): void {
-  const gx = wx + state.width / 2;
-  const gz = wz + state.height / 2;
-  const ix = Math.floor(gx);
-  const iz = Math.floor(gz);
-  if (ix >= 0 && ix < state.width && iz >= 0 && iz < state.height) {
+  const ix = Math.floor(wx + state.width / 2);
+  const iz = Math.floor(wz + state.height / 2);
+  if (getTile(state, ix, iz)) {
     commandChefToTile(state, ix, iz);
     return;
   }
-  // Clamp cleanly inside explorable street-block bounds
-  const clampedWx = Math.max(-17.8, Math.min(14.8, wx));
-  const clampedWz = Math.max(-8.2, Math.min(18.2, wz));
-  const targetGx = clampedWx + state.width / 2;
-  const targetGz = clampedWz + state.height / 2;
-  if (!isWalkable(state, targetGx, targetGz)) return;
-  state.chef.path = [{ x: targetGx, z: targetGz }];
-  state.chef.interactGoal = null;
+  const x = Math.max(-17.8, Math.min(14.8, wx)) + state.width / 2;
+  const z = Math.max(-8.2, Math.min(18.2, wz)) + state.height / 2;
+  // A tap on clear ground next to a bollard can still overlap it by a few
+  // centimetres. Allow a small adjustment, never a jump across a barrier.
+  let goals = [{ x, z }];
+  for (const offset of [0.1, 0.2, 0.3]) {
+    if (goals.some(p => isWalkable(state, p.x, p.z))) break;
+    goals = NEIGHBORS.map(([dx, dz]) => ({x: x + dx * offset, z: z + dz * offset}));
+  }
+  walkTo(state, goals, null);
 }
 
 export function getFacingTile(state: KitchenGameState): KitchenTile | null {
@@ -636,12 +621,13 @@ function resolveWalkableMove(
     outZ = tz;
     moved = true;
   }
-  if (moved) return [outX, outZ, true];
+  // Tiny residual sideways velocity must not mask a viable tangent around a curve.
+  const stepLen = Math.hypot(dx, dz);
+  if (moved && Math.hypot(outX - x, outZ - z) >= stepLen * 0.4) return [outX, outZ, true];
 
   // Curved / circular tangential deflection (±28°, ±52°, ±72°):
   // Only slide tangentially when grazing an edge or curve (one side open, opposite blocked),
   // so dead-center head-on impacts stop solidly instead of veering arbitrarily!
-  const stepLen = Math.hypot(dx, dz);
   if (stepLen > 1e-5) {
     const baseAng = Math.atan2(dz, dx);
     for (const deg of [28, 52, 72]) {
@@ -657,13 +643,16 @@ function resolveWalkableMove(
       if (rightOk && !leftOk) return [rx, rz, true];
     }
   }
-  return [x, z, true];
+  return [outX, outZ, true];
+}
+
+function blendLevel(progress: number): number {
+  return Math.max(20, Math.min(100, Math.round(20 + progress * 0.8)));
 }
 
 export function blenderTextureKey(progress: number): TextureSummary['key'] {
-  if (progress < 38) return 'chunky';
-  if (progress < 78) return 'velvety';
-  return 'frothy';
+  // Ice changes the description, but the texture key only depends on blend level.
+  return describeTexture(blendLevel(progress), 0).key;
 }
 
 // Store volume on the blender, then encode relative quantities to one part in a thousand.
@@ -701,7 +690,7 @@ export function takeCutPieces(state:KitchenGameState,tile:KitchenTile,selected:S
 }
 
 export function buildBlenderMixConfig(b: BlenderState): MixConfig {
-  const blend = Math.max(20, Math.min(100, Math.round(20 + Math.min(100, b.blendProgress) * 0.8)));
+  const blend = blendLevel(b.blendProgress);
   const base=b.base??b.basePour?.id??'milk';
   return {
     fruits: recipeWeights(b.fruits),
@@ -1194,14 +1183,24 @@ export function setCrateFruit(state: KitchenGameState, slot: number, fruitId: st
   state.crateFruits[slot] = fruitId;
 }
 
-export function stepKitchen(
-  state: KitchenGameState,
-  atlas: AtlasIndex,
-  dt: number,
-  input: { moveX: number; moveZ: number; lockFacing?: number; rinseRate?:number; handBlender?:KitchenTile },
-): void {
-  if (state.shiftOver) return;
-  const clampedDt = Math.min(0.05, Math.max(0, dt));
+type KitchenInput = {
+  moveX: number;
+  moveZ: number;
+  lockFacing?: number;
+  rinseRate?: number;
+  handBlender?: KitchenTile;
+};
+
+export function stepKitchen(state: KitchenGameState, atlas: AtlasIndex, dt: number, input: KitchenInput): void {
+  // Keep the full elapsed time on slow frames, but sweep collisions in small steps.
+  const elapsed = Math.min(MAX_FRAME_TIME, dt);
+  const slices = Math.ceil(elapsed * 60);
+  for (let i = 0; i < slices && !state.shiftOver; i++) {
+    stepKitchenSlice(state, atlas, elapsed / slices, input);
+  }
+}
+
+function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt: number, input: KitchenInput): void {
   const chef = state.chef;
 
   if (chef.actionBounce > 0) chef.actionBounce = Math.max(0, chef.actionBounce - clampedDt * 5);
@@ -1232,18 +1231,24 @@ export function stepKitchen(
   if (Math.abs(mx) > 0.05 || Math.abs(mz) > 0.05) {
     chef.path = [];
     chef.interactGoal = null;
-  } else if (chef.path.length > 0) {
-    const nextPt = chef.path[0];
-    const dx = nextPt.x - chef.x;
-    const dz = nextPt.z - chef.z;
+  }
+  // Cross intermediate grid cells without a frame of braking at each centre.
+  let arrivalSpeed = Infinity;
+  while (chef.path.length) {
+    const dx = chef.path[0].x - chef.x;
+    const dz = chef.path[0].z - chef.z;
     const dist = Math.hypot(dx, dz);
-    if (dist <= 0.16) {
-      chef.path.shift();
-    } else {
+    const final = chef.path.length === 1;
+    if (dist > (final ? 0.045 : 0.16)) {
       mx = dx / dist;
       mz = dz / dist;
+      if (final) arrivalSpeed = dist * 8;
+      break;
     }
-  } else if (chef.interactGoal) {
+    chef.path.shift();
+    if (final) chef.vx = chef.vz = 0;
+  }
+  if (!chef.path.length && chef.interactGoal) {
     const goal = chef.interactGoal;
     chef.interactGoal = null;
     const tile = getTile(state, goal.x, goal.z);
@@ -1268,15 +1273,21 @@ export function stepKitchen(
   if (chef.jumpBuffer > 0) chef.jumpBuffer = Math.max(0, chef.jumpBuffer - clampedDt);
 
   const len = Math.hypot(mx, mz);
-  const topSpeed = chef.dashTimer > 0 ? 10.2 : 5.3;
+  // A stick can request a slow walk. Diagonal keys and paths never exceed full speed.
+  const topSpeed = Math.min(chef.dashTimer > 0 ? 6.8 : WALK_SPEED * Math.min(1, len), arrivalSpeed);
   const targetVx = len > 0.01 ? (mx / len) * topSpeed : 0;
   const targetVz = len > 0.01 ? (mz / len) * topSpeed : 0;
 
-  // Silky exponential acceleration & crisp braking (slightly lighter air control when jumping)
-  const accelRate = len > 0.01 ? (chef.grounded ? 26 : 15) : (chef.grounded ? 20 : 6);
+  // Integrate the exponential response over the interval, including short taps.
+  const accelRate = !chef.grounded ? (len > 0.01 ? 12 : 6)
+    : chef.dashTimer > 0 ? 26 : len > 0.01 ? 14 : 18;
   const blend = 1 - Math.exp(-accelRate * clampedDt);
-  chef.vx += (targetVx - chef.vx) * blend;
-  chef.vz += (targetVz - chef.vz) * blend;
+  const dvx = (targetVx - chef.vx) * blend;
+  const dvz = (targetVz - chef.vz) * blend;
+  const dx = targetVx * clampedDt - dvx / accelRate;
+  const dz = targetVz * clampedDt - dvz / accelRate;
+  chef.vx += dvx;
+  chef.vz += dvz;
   if (len <= 0.01 && Math.hypot(chef.vx, chef.vz) < 0.08) {
     chef.vx = 0;
     chef.vz = 0;
@@ -1314,21 +1325,25 @@ export function stepKitchen(
     }
   }
 
-  const moveSpeed = Math.hypot(chef.vx, chef.vz);
-  if (moveSpeed > 0.04) {
-    const prevX = chef.x;
-    const prevZ = chef.z;
-    const [newX, newZ] = resolveWalkableMove(state, chef.x, chef.z, chef.vx * clampedDt, chef.vz * clampedDt);
+  if (dx || dz) {
+    const [newX, newZ, blocked] = resolveWalkableMove(state, chef.x, chef.z, dx, dz);
+    const movedX = newX - chef.x;
+    const movedZ = newZ - chef.z;
+    const travelled = Math.hypot(movedX, movedZ);
     chef.x = newX;
     chef.z = newZ;
-
-    // If following an outdoor click-to-walk waypoint and blocked against a solid obstacle, cancel cleanly
-    if (chef.path.length > 0 && !chef.interactGoal && Math.hypot(newX - prevX, newZ - prevZ) < 0.002) {
-      chef.path = [];
+    if (blocked) {
+      chef.vx = movedX / clampedDt;
+      chef.vz = movedZ / clampedDt;
+      if (travelled < 1e-6) {
+        chef.path = [];
+        chef.interactGoal = null;
+      }
     }
 
-    if (chef.grounded) {
-      chef.walkCycle += clampedDt * (moveSpeed * 2.25);
+    // Only ground actually covered after collision response drives the gait and audio.
+    if (chef.grounded && travelled > 0) {
+      chef.walkCycle += travelled * Math.PI / STEP_LENGTH;
       const stepHalf = Math.floor(chef.walkCycle / Math.PI);
       if (stepHalf > chef.lastStepHalf) {
         chef.lastStepHalf = stepHalf;

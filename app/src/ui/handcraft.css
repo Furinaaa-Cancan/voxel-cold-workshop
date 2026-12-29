@@ -1,6 +1,6 @@
 body.making .hud-top,body.making #fp-crosshair,body.making #world-overlay,body.making #float-pops,
 body.making:not(.at-bench) .hud-bottom,#craft [hidden],#craft[hidden],#dissolve[hidden] {display:none}
-.making #canvas-host{touch-action:none;cursor:grab}
+.making #canvas-host{cursor:grab}
 .making #canvas-host:active{cursor:grabbing}
 #dissolve{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
 #craft{
@@ -55,13 +55,13 @@ body.making:not(.at-bench) .hud-bottom,#craft [hidden],#craft[hidden],#dissolve[
   #craft-film img{width:38px;border-width:2px;border-bottom-width:5px;margin-right:-10px}
 }
 @media(max-width:650px){
-  #craft button,#craft-targets button{font-size:12px;padding:8px 12px}
+  #craft button,#craft-targets button{font-size:12px;min-height:40px;padding:8px 12px}
   .craft-id{flex-direction:column;align-items:flex-start;gap:5px}
   #craft-no{font-size:15px}
   #craft-name{border:0;padding:0}
   #craft-film{top:83px}
   #craft-hint{font-size:13px;padding:10px 16px}
-  #craft-targets button{padding:7px 10px;max-width:24vw;white-space:normal}
+  #craft-targets button{padding:7px 6px;width:22vw;max-width:94px;white-space:normal;overflow-wrap:anywhere}
   #craft-film img{width:32px}
   #craft[data-stage=cut] #craft-film{display:none}
 }
