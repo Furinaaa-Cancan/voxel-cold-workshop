@@ -1223,7 +1223,7 @@ export class KitchenScene {
     const airHeight = Math.max(0, state.chef.y - groundY);
     const gait = state.chef.gait;
     const cycle = gait && !gait.settling ? Math.PI * (gait.phase + (gait.support === 'left' ? 0 : 1)) : 0;
-    const walkBob = Math.sin(cycle) ** 2 * 0.029 * Math.min(1, speedRatio);
+    const walkBob = Math.sin(cycle) ** 2 * 0.022 * Math.min(1, speedRatio);
     const idleBreath = state.chef.grounded && !moving ? Math.sin(nowSec * 2.5) * 0.011 : 0;
 
     this.chefRig.root.position.set(cx, state.chef.y, cz);

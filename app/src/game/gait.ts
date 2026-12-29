@@ -1,6 +1,6 @@
 import type { ChefState } from './kitchenSim.ts';
 
-export const WALK_SPEED = 2.45;
+export const WALK_SPEED = 1.8; // tiles per second
 export const HIP_OFFSET = 0.095;
 type Side = 'left' | 'right';
 type Floor = (x: number, z: number) => number;
@@ -88,10 +88,10 @@ export function advanceGait(
     return;
   }
 
-  // Limit the time a shoe spends in the air at a barely deflected stick.
-  // During deceleration, shrink the remaining stride as the chef slows.
+  // At full and half speed, cover 0.66 and 0.48 tiles per step. Cap the
+  // interval at 0.68 s so a gentle stick input still finishes each step.
   const speed = Math.min(WALK_SPEED, Math.max(requestedSpeed, distance / dt));
-  const step = Math.min(0.22 + 0.40 * speed / WALK_SPEED, speed * 0.48);
+  const step = Math.min(0.30 + 0.36 * speed / WALK_SPEED, speed * 0.68);
   const ux = dx / distance, uz = dz / distance;
   const lead = step / 2;
   if (!gait) {
@@ -138,6 +138,6 @@ export function advanceGait(
   const foot = gait[side];
   const offset = gait.lead + remaining;
   place(foot, side, chef.x + ux * offset, chef.z + uz * offset, chef.facing, floor);
-  swing(foot, gait.from, gait.phase, Math.min(gait.lead * 0.50, 0.035 + step * 0.105));
+  swing(foot, gait.from, gait.phase, Math.min(gait.lead * 0.50, 0.025 + step * 0.09));
   return landed;
 }
