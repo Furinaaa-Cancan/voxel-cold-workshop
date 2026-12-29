@@ -150,7 +150,7 @@ export function handcraft(scene:KitchenScene,atlas:AtlasIndex,knife:ReturnType<t
     write(extra,bound?text('再做一杯','Make another'):text('再加一种水果','Another fruit'));
     write(next,bound ? (reframed ? text('拍下新封面','Use this cover') : text('翻开小册子','View booklet')) : text('去装杯','Pour now'));
     let line='',amount=-1;
-    targets.hidden=!!chosen || time<.23;
+    targets.hidden=!!chosen || time<.25;
     if(stage==='fruit'||stage==='base') {
       const row=stage==='fruit'?flow.crates:flow.taps;
       row.forEach((tile,i)=>{
