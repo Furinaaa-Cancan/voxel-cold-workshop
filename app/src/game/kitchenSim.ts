@@ -1,3 +1,4 @@
+import { advanceGait, WALK_SPEED, type Gait } from './gait.ts';
 import { portionAmount, type Piece, type CutBoard } from './fruitCuts.ts';
 import {
   BASE_LIQUIDS,
@@ -141,8 +142,7 @@ export interface ChefState {
   holding: HoldItem | null;
   dashTimer: number;
   dashCooldown: number;
-  walkCycle: number;
-  lastStepHalf: number;
+  gait: Gait | null;
   actionBounce: number;
   path: WalkPoint[];
   interactGoal: WalkPoint | null;
@@ -187,8 +187,6 @@ export interface KitchenGameState {
 
 export const GRID_W = 12;
 export const GRID_H = 7;
-export const WALK_SPEED = 2.45; // tiles per second
-const STEP_LENGTH = 0.92;
 export const MAX_FRAME_TIME = 0.125; // discard long stalls, never replay a background tab
 
 const DEFAULT_CRATES: [string, string, string, string] = [
@@ -296,8 +294,7 @@ export function createKitchenGame(
       holding: null,
       dashTimer: 0,
       dashCooldown: 0,
-      walkCycle: 0,
-      lastStepHalf: 0,
+      gait: null,
       actionBounce: 0,
       path: [],
       interactGoal: null,
@@ -738,6 +735,7 @@ export function sitOnBench(
   chef.vz = 0;
   chef.grounded = true;
   chef.actionBounce = 0.75;
+  chef.gait = null;
   chef.seated = {
     wx: seatWx,
     wz: seatWz,
@@ -1200,6 +1198,10 @@ export function stepKitchen(state: KitchenGameState, atlas: AtlasIndex, dt: numb
   }
 }
 
+function footGround(x: number, z: number): number {
+  return getGroundHeight(x - GRID_W / 2, z - GRID_H / 2);
+}
+
 function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt: number, input: KitchenInput): void {
   const chef = state.chef;
 
@@ -1315,6 +1317,7 @@ function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt:
         const nx = chef.x + Math.cos(a) * r;
         const nz = chef.z + Math.sin(a) * r;
         if (isWalkable(state, nx, nz)) {
+          chef.gait = null;
           chef.x = nx;
           chef.z = nz;
           freed = true;
@@ -1325,6 +1328,8 @@ function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt:
     }
   }
 
+  let gaitSpeed = topSpeed;
+  const startX = chef.x, startZ = chef.z;
   if (dx || dz) {
     const [newX, newZ, blocked] = resolveWalkableMove(state, chef.x, chef.z, dx, dz);
     const movedX = newX - chef.x;
@@ -1333,21 +1338,12 @@ function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt:
     chef.x = newX;
     chef.z = newZ;
     if (blocked) {
+      gaitSpeed = Math.min(topSpeed, travelled / clampedDt);
       chef.vx = movedX / clampedDt;
       chef.vz = movedZ / clampedDt;
       if (travelled < 1e-6) {
         chef.path = [];
         chef.interactGoal = null;
-      }
-    }
-
-    // Only ground actually covered after collision response drives the gait and audio.
-    if (chef.grounded && travelled > 0) {
-      chef.walkCycle += travelled * Math.PI / STEP_LENGTH;
-      const stepHalf = Math.floor(chef.walkCycle / Math.PI);
-      if (stepHalf > chef.lastStepHalf) {
-        chef.lastStepHalf = stepHalf;
-        state.events.push({ type: 'footstep', x: chef.x, z: chef.z });
       }
     }
   }
@@ -1395,6 +1391,9 @@ function stepKitchenSlice(state: KitchenGameState, atlas: AtlasIndex, clampedDt:
   if (input.lockFacing !== undefined) {
     chef.facing = input.lockFacing;
   }
+
+  const contact = advanceGait(chef, chef.x - startX, chef.z - startZ, clampedDt, gaitSpeed, footGround);
+  if (contact) state.events.push({ type: 'footstep', x: contact.x, z: contact.z });
 
   // 3. Flying Thrown Projectiles!
   for (let i = state.projectiles.length - 1; i >= 0; i--) {

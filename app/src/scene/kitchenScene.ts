@@ -1,3 +1,5 @@
+import { WALK_SPEED } from '../game/gait.ts';
+import { poseLeg } from './legPose.ts';
 import { KnifeBench } from './knifeBench.js';
 import { BlenderLiquid } from './blenderLiquid.js';
 import { DrinkStudio } from './drinkStudio.js';
@@ -13,7 +15,6 @@ import { loadNormalizedFruitModel } from '../catalog/atlas.ts';
 import {
   GRID_H,
   GRID_W,
-  WALK_SPEED,
   buildBlenderMixConfig,
   getFacingTile,
   getGroundHeight,
@@ -1220,10 +1221,9 @@ export class KitchenScene {
     const moving = chefSpd > 0.08;
     const groundY = getGroundHeight(cx, cz);
     const airHeight = Math.max(0, state.chef.y - groundY);
-    const walkBob =
-      state.chef.grounded && moving
-        ? Math.sin(state.chef.walkCycle) ** 2 * 0.045 * Math.min(1, speedRatio)
-        : 0;
+    const gait = state.chef.gait;
+    const cycle = gait && !gait.settling ? Math.PI * (gait.phase + (gait.support === 'left' ? 0 : 1)) : 0;
+    const walkBob = Math.sin(cycle) ** 2 * 0.029 * Math.min(1, speedRatio);
     const idleBreath = state.chef.grounded && !moving ? Math.sin(nowSec * 2.5) * 0.011 : 0;
 
     this.chefRig.root.position.set(cx, state.chef.y, cz);
@@ -1251,18 +1251,16 @@ export class KitchenScene {
     this.chefRig.hat.rotation.x =
       !state.chef.grounded
         ? -0.14 + Math.max(-0.12, Math.min(0.12, state.chef.vy * 0.03))
-        : (-0.09 + Math.sin(state.chef.walkCycle) * 0.09) * Math.min(1, speedRatio);
+        : (-0.09 + Math.sin(cycle) * 0.09) * Math.min(1, speedRatio);
 
-    // Smooth stride limb swing (cozy seated pose on benches, tucked mid-air pose when jumping!)
+    // Never damp a planted shoe toward its target. The knee follows the
+    // ankle, while the upper body is free to lean and breathe.
+    poseLeg(this.chefRig.leftLeg, state.chef, gait?.left, walkBob);
+    poseLeg(this.chefRig.rightLeg, state.chef, gait?.right, walkBob);
     const isSeated = state.chef.seated !== null;
-    const targetSwing = !state.chef.grounded
-      ? 0.28
-      : Math.cos(state.chef.walkCycle) * 0.56 * Math.min(1.15, speedRatio);
+    const targetSwing = !state.chef.grounded ? 0.28
+      : gait && !gait.settling ? -Math.cos(cycle) * 0.48 * Math.min(1, speedRatio) : 0;
     const limbEase = 1 - Math.exp(-18 * dt);
-    const targetLegL = isSeated ? -1.28 : targetSwing;
-    const targetLegR = isSeated ? -1.28 : -targetSwing;
-    this.chefRig.leftLeg.rotation.x += (targetLegL - this.chefRig.leftLeg.rotation.x) * limbEase;
-    this.chefRig.rightLeg.rotation.x += (targetLegR - this.chefRig.rightLeg.rotation.x) * limbEase;
 
     const sipLift =
       isSeated && state.chef.holding?.kind === 'cup_filled'
@@ -1294,7 +1292,7 @@ export class KitchenScene {
     this.fpHandAnchor.visible = isFP && !closeup && state.chef.holding !== null;
     if (this.fpHandAnchor.visible) {
       this.fpHandAnchor.position.set(
-        0.36 + (moving ? Math.sin(state.chef.walkCycle) * 0.016 * Math.min(1, speedRatio) : 0),
+        0.36 + (moving ? Math.sin(cycle) * 0.016 * Math.min(1, speedRatio) : 0),
         -0.34 + walkBob * 0.35 + Math.sin(bounce * Math.PI) * 0.08 - landSquashAmt * 0.22,
         -0.72 + Math.sin(bounce * Math.PI) * 0.06,
       );
