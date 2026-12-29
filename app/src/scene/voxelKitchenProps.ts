@@ -1,3 +1,4 @@
+import { HIP_OFFSET } from '../game/gait.ts';
 import { HandModel, wristSocket, type Section } from './handModel.js';
 import * as THREE from 'three';
 import {
@@ -510,14 +511,21 @@ export function buildVoxelTrashStation(): THREE.Group {
   });
 }
 
+export interface VoxelLeg {
+  hipX: number;
+  thigh: THREE.Mesh;
+  shin: THREE.Mesh;
+  shoe: THREE.Mesh;
+}
+
 export interface VoxelChefRig {
   root: THREE.Group;
   body: THREE.Group;
   hat: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
+  leftLeg: VoxelLeg;
+  rightLeg: VoxelLeg;
   holdAnchor: THREE.Group;
 }
 
@@ -630,16 +638,18 @@ export function buildVoxelChef(): VoxelChefRig {
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  // Articulated voxel legs (white knee-high stockings + black Mary Jane shoes)
-  const makeLeg = (side: number) => {
-    const g = new THREE.Group();
-    g.position.set(side * 0.095, 0.28, 0);
-    const LG = new VoxelLattice(0.030, true);
-    LG.fillBox(0, -0.10, 0, 0.098, 0.21, 0.098, REM_PAL.apron);
-    LG.fillBox(0, -0.23, 0.02, 0.11, 0.075, 0.145, REM_PAL.dress, { overwrite: true });
-    g.add(LG.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_rem_leg' }));
-    root.add(g);
-    return g;
+  // Separate shoe with its origin on the sole. The stocking segments meet
+  // at the knee, with the upper joint hidden inside the skirt.
+  const makeLeg = (side: number): VoxelLeg => {
+    const stocking = new VoxelLattice(0.030);
+    stocking.fillBox(0.015, 0.135, 0.015, 0.09, 0.27, 0.09, REM_PAL.apron);
+    const shin = stocking.buildMesh(VOXEL_SOLID_MAT, { name: 'shin' });
+    const thigh = new THREE.Mesh(shin.geometry, VOXEL_SOLID_MAT);
+    const footwear = new VoxelLattice(0.030);
+    footwear.fillBox(0, 0.045, 0.045, 0.12, 0.09, 0.15, REM_PAL.dress);
+    const shoe = footwear.buildMesh(VOXEL_SOLID_MAT, { name: 'shoe' });
+    root.add(thigh, shin, shoe);
+    return { hipX: side * HIP_OFFSET, thigh, shin, shoe };
   };
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);

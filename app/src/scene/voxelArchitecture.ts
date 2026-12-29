@@ -157,7 +157,7 @@ export function buildCoolCornerArchitecture(
     }
   }
   const floorMesh = FL.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_interior_floor', castShadow: false, receiveShadow: true });
-  floorMesh.position.y = 0.02;
+  floorMesh.position.y = 0.002; // Just clear the sidewalk at the simulation's ground plane.
   group.add(floorMesh);
 
   // ---- 2. BACK FEATURE WALL, BLUSH SERVICE PANEL, SUBWAY TILES & RIGHT SEATING WALL ----

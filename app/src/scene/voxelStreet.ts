@@ -336,7 +336,8 @@ export function buildCoolCornerStreetWorld(
   const roadGeo = new THREE.BoxGeometry(140, 0.28, 140);
   const roadMat = new THREE.MeshStandardMaterial({ color: '#c8cfd4', roughness: 0.96 });
   const road = new THREE.Mesh(roadGeo, roadMat);
-  road.position.set(0, -0.30, 0);
+  const roadY = -0.16;
+  road.position.set(0, roadY - 0.14, 0);
   road.receiveShadow = true;
   group.add(road);
 
@@ -409,7 +410,6 @@ export function buildCoolCornerStreetWorld(
   }
 
   const sidewalkMesh = S.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_sidewalk', castShadow: false, receiveShadow: true });
-  sidewalkMesh.position.y = 0.04;
   group.add(sidewalkMesh);
 
   // ---- 2. VOXEL ZEBRA CROSSWALKS (BOTH MAIN STREET & SIDE STREET!) ----
@@ -427,6 +427,13 @@ export function buildCoolCornerStreetWorld(
     if (x > -15 && x < 5.5) continue;
     Z.fillBox(x, -0.15, swMaxZ + 1.95, 1.5, 0.03, 0.18, P.marking);
   }
+  // Keep the paint flush with the asphalt. A full marking voxel at -0.15
+  // otherwise rises to sidewalk height and hides the shoes on every stripe.
+  const paint = Z.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_crosswalks', castShadow: false, receiveShadow: true });
+  paint.position.y = roadY + 0.001;
+  group.add(paint);
+
+  const bollards = new VoxelLattice(0.16, true);
   // Bronze-collared street bollards framing the curved sidewalk corner (with exact colliders!)
   const bollardCoords: Array<[number, number]> = [
     [swMinX + 0.45, -1.8],
@@ -438,11 +445,11 @@ export function buildCoolCornerStreetWorld(
     [11.8, swMaxZ - 0.45],
   ];
   for (const [bx, bz] of bollardCoords) {
-    Z.fillCylinder(bx, -0.02, bz, 0.08, 0.075, 0.82, P.charcoal);
-    Z.fillCylinder(bx, 0.62, bz, 0.085, 0.085, 0.12, P.brass, { overwrite: true });
+    bollards.fillCylinder(bx, -0.02, bz, 0.08, 0.075, 0.82, P.charcoal);
+    bollards.fillCylinder(bx, 0.62, bz, 0.085, 0.085, 0.12, P.brass, { overwrite: true });
     colliders.push({ kind: 'circle', cx: bx, cz: bz, r: 0.24 });
   }
-  group.add(Z.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_crosswalks_bollards', castShadow: true, receiveShadow: true }));
+  group.add(bollards.buildMesh(VOXEL_SOLID_MAT, { name: 'voxel_bollards', castShadow: true, receiveShadow: true }));
 
   // ---- 3. SIGNATURE CURVED CORNER PLANTER & TIMBER BENCH (WITH EXACT ARC COLLIDER!) ----
   const cpRadius = cornerR - 1.35;

@@ -1,3 +1,6 @@
+import { Group, Mesh, Vector3 } from 'three';
+import { poseLeg } from '../scene/legPose.ts';
+import { HIP_OFFSET } from './gait.ts';
 import { KnifePress, peelResistance } from './knifePress.ts';
 import { DrinkFlow, PlateLift } from './drinkFlow.ts';
 import { plateLanding, type PlateFootprint } from './fruitPlate.ts';
@@ -444,13 +447,95 @@ test('walking and release cover the same distance at 10–120 Hz, including diag
       const distance = Math.hypot(c.x - 6, c.z - 8);
       distances.push(distance);
       assert.ok(distance > 2.2 && distance < 2.4);
-      assert.equal(game.events.filter(e => e.type === 'footstep').length, 2);
+      assert.equal(game.events.filter(e => e.type === 'footstep').length, 4);
       for (let i = 0; i < hz; i++) stepKitchen(game, atlas, 1 / hz, { moveX: 0, moveZ: 0 });
       assert.equal(Math.hypot(c.vx, c.vz), 0);
       assert.ok(Math.hypot(c.x - 6, c.z - 8) - distance < 0.15);
     }
   }
   assert.ok(Math.max(...distances) - Math.min(...distances) < 0.005);
+});
+
+test('planted heel and toe stay fixed through straight walks, slow steps and turns', () => {
+  const root = new Group();
+  const leg = {hipX: 0, shoe: new Mesh(), shin: new Mesh(), thigh: new Mesh()};
+  root.add(leg.shoe);
+  for (const speed of [1, 0.5]) {
+    for (const turn of [false, true]) {
+      const game = createKitchenGame(atlas, 'free');
+      const c = game.chef;
+      Object.assign(c, { x: 2, z: 12.15, y: -0.16, facing: Math.PI / 2 });
+      let support = '', contacts = 0, maxLift = 0;
+      let heel = new Vector3(), toe = new Vector3();
+      for (let i = 0; i < 120; i++) {
+        const angle = turn ? 0.55 * Math.sin(i / 18) : 0;
+        stepKitchen(game, atlas, 1 / 60, { moveX: speed * Math.cos(angle), moveZ: speed * Math.sin(angle) });
+        const g = c.gait!;
+        assert.ok(g && !g.settling);
+        const planted = g[g.support];
+        maxLift = Math.max(maxLift, g.left.lift, g.right.lift);
+        root.position.set(c.x, c.y, c.z);
+        root.rotation.y = c.facing;
+        leg.hipX = g.support === 'left' ? -HIP_OFFSET : HIP_OFFSET;
+        poseLeg(leg, c, planted, 0);
+        root.updateMatrixWorld(true);
+        const at = (z: number) => new Vector3(0, 0, z).applyMatrix4(leg.shoe.matrixWorld);
+        const sounds = game.events.splice(0).filter(e => e.type === 'footstep');
+        if (g.support !== support) {
+          if (support) {
+            contacts++;
+            assert.deepEqual(sounds, [{type: 'footstep', x: planted.x, z: planted.z}]);
+          }
+          support = g.support;
+          heel = at(-0.045);
+          toe = at(0.105);
+          assert.ok(Math.abs(heel.y + 0.16) < 1e-8);
+        } else {
+          assert.equal(sounds.length, 0);
+          assert.ok(heel.distanceTo(at(-0.045)) < 1e-8 && toe.distanceTo(at(0.105)) < 1e-8);
+        }
+      }
+      assert.ok(maxLift > 0.06);
+      assert.equal(contacts, speed === 1 ? 8 : 6);
+    }
+  }
+});
+
+test('reversing and braking mid-stride bring the shoes in without a snap', () => {
+  for (const offset of [0, 4, 8, 12]) {
+    const game = createKitchenGame(atlas, 'free');
+    const c = game.chef;
+    Object.assign(c, { x: 3, z: 12.15, y: -0.16, facing: Math.PI / 2 });
+    for (let i = 0; i < 130; i++) {
+      const previous = c.gait && { left: {...c.gait.left}, right: {...c.gait.right} };
+      const moveX = i < 60 + offset ? 1 : i < 92 ? -1 : 0;
+      stepKitchen(game, atlas, 1 / 60, { moveX, moveZ: 0 });
+      if (previous && c.gait) {
+        for (const side of ['left', 'right'] as const) {
+          const a = previous[side], b = c.gait[side];
+          assert.ok(Math.hypot(a.x - b.x, a.z - b.z, a.y - b.y) < 0.18);
+        }
+      }
+    }
+    assert.equal(c.gait, null);
+  }
+});
+
+test('easing off to a tiny stick input shortens the stride without leaving a shoe suspended', () => {
+  const game = createKitchenGame(atlas, 'free');
+  const c = game.chef;
+  Object.assign(c, {x: 2, z: 12.15, y: -0.16, facing: Math.PI / 2});
+  let sinceContact = 0;
+  for (let i = 0; i < 180; i++) {
+    stepKitchen(game, atlas, 1 / 60, {moveX: i < 60 ? 1 : 0.03, moveZ: 0});
+    if (game.events.splice(0).some(e => e.type === 'footstep')) sinceContact = 0;
+    assert.ok(++sinceContact <= 30);
+    if (i >= 120) assert.ok(c.gait && Math.max(c.gait.left.lift, c.gait.right.lift) < 0.015);
+  }
+  triggerJump(game);
+  stepKitchen(game, atlas, 1 / 60, {moveX: 1, moveZ: 0});
+  assert.equal(c.gait, null);
+  assert.ok(!game.events.some(e => e.type === 'footstep'));
 });
 
 test('half stick input moves at half pace, while a dash is still distinct', () => {
@@ -462,6 +547,7 @@ test('half stick input moves at half pace, while a dash is still distinct', () =
   triggerDash(game);
   stepKitchen(game, atlas, 0.1, half);
   assert.ok(game.chef.vz > 5);
+  assert.equal(game.chef.gait, null);
 });
 
 test('clicking along a straight aisle maintains pace through cells and stops on target', () => {
@@ -490,10 +576,10 @@ test('a blocked chef neither walks in place nor interacts through a barrier', ()
   c.z = 1.5;
   const north = { moveX: 0, moveZ: -1 };
   for (let i = 0; i < 20; i++) stepKitchen(game, atlas, 0.05, north);
-  const phase = c.walkCycle;
+  assert.equal(c.gait, null);
   game.events.length = 0;
   for (let i = 0; i < 40; i++) stepKitchen(game, atlas, 0.05, north);
-  assert.equal(c.walkCycle, phase);
+  assert.equal(c.gait, null);
   assert.equal(c.vz, 0);
   assert.ok(!game.events.some(e => e.type === 'footstep'));
   c.z = 2.5;
@@ -662,6 +748,9 @@ test('ground elevation steps cleanly off sidewalk curb onto asphalt crosswalk an
   // Cross the full street at walking pace, including room to settle on the far curb.
   for (let i = 0; i < 80 && game.chef.z - game.height / 2 < 12; i++) {
     stepKitchen(game, atlas, 0.04, { moveX: 0, moveZ: 1 });
+    const g = game.chef.gait!;
+    const foot = g[g.support];
+    assert.equal(foot.y, getGroundHeight(foot.x - game.width / 2, foot.z - game.height / 2));
     if (game.chef.y < minStreetY) minStreetY = game.chef.y;
   }
   assert.ok(game.chef.z - game.height / 2 >= 12, 'Chef never reached the opposite sidewalk');
